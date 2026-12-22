@@ -78,7 +78,7 @@ Our prototype's wiring:
 | Green LED, with resistor | D8 |
 | Red LED, with resistor | D9 |
 
-The prototype reads one button: two quick presses (within 600 ms) mean I'm OK, one press means Help. Holding it down doesn't repeat. Green stays on for 5 seconds after an I'm OK or movement. Red stays on from a Help press until a coordinator marks it resolved, even if someone has already said they're going.
+The prototype reads one button: one press means I'm OK, two quick presses (within 600 ms) mean Help. Holding it down doesn't repeat. Green stays on for 5 seconds after an I'm OK or movement. Red stays on from a Help press until a coordinator marks it resolved, even if someone has already said they're going.
 
 The motor is a 3-pin vibration module on D5 (VCC to 5V, GND, IN to D5), switched on with `PORCHLIGHT_MOTOR_ENABLED 1` in the sketch. Set it to 0 for a bare motor without a driver; never run one straight from the pin. A check-in buzzes short, short, long; "someone is coming" buzzes twice.
 
