@@ -35,7 +35,7 @@
                padding: 0.85rem 1.5rem; display: flex; gap: 1rem; align-items: center; justify-content: center; flex-wrap: wrap; backdrop-filter: blur(8px); }
     .savebar label { display: inline-flex; gap: 0.45rem; align-items: center; margin: 0; font-weight: 400; }
     .code { display: none; }
-    .code input { width: 8rem; flex: none; text-transform: uppercase; }
+    .code input { width: 13rem; flex: none; text-transform: uppercase; }
     .saved { color: var(--mint); font-weight: 700; }
   </style>
 </head>
@@ -87,9 +87,13 @@
       <label for="AUTH0_AUDIENCE">API audience</label>
       <div class="row"><input type="text" id="AUTH0_AUDIENCE" autocomplete="off" placeholder="https://porchlight-api"></div>
       <div class="now" data-now="AUTH0_AUDIENCE"></div>
+      <label for="PORCHLIGHT_COORDINATORS">Caregivers allowed in <span class="muted">(Auth0 user ids, with commas between them)</span></label>
+      <div class="row"><input type="text" id="PORCHLIGHT_COORDINATORS" autocomplete="off" placeholder="auth0|64f0c1…"></div>
+      <div class="now" data-now="PORCHLIGHT_COORDINATORS"></div>
       <ol class="steps"><li>In <a href="https://manage.auth0.com/" target="_blank" rel="noopener">manage.auth0.com</a>, create an Application of type <b>Single Page Application</b>.</li>
         <li>Allowed Callback and Logout URLs: <code id="cb"></code>. Allowed Web Origins: <code id="origin"></code>.</li>
-        <li>Create an API with the identifier <code>https://porchlight-api</code> and use that as the audience.</li></ol>
+        <li>Create an API with the identifier <code>https://porchlight-api</code> and use that as the audience.</li>
+        <li>Sign in once. The page turns you away and shows your user id. Paste it into the list above.</li></ol>
       <div class="tools"><button class="btn" data-test="auth0">Test</button></div><div class="result" data-result="auth0"></div>
     </section>
 
@@ -111,7 +115,7 @@
 
   <div class="savebar">
     <label id="remember-label"><input type="checkbox" id="remember" checked> Remember on this computer</label>
-    <span class="code" id="codewrap"><input type="text" id="code" maxlength="6" placeholder="Setup code" aria-label="Setup code from the server window"></span>
+    <span class="code" id="codewrap"><input type="text" id="code" maxlength="16" placeholder="Setup code" aria-label="Setup code from the server window"></span>
     <button class="btn primary" id="save">Save</button>
     <span id="saved" class="small" role="status"></span>
   </div>
@@ -119,7 +123,7 @@
   <script src="api.js"></script>
   <script src="nav.js"></script>
   <script>
-    const NAMES = ["GEMINI_API_KEY", "GEMINI_MODEL", "AESO_API_KEY", "DATABASE_URL", "AUTH0_DOMAIN", "AUTH0_CLIENT_ID", "AUTH0_AUDIENCE", "PORCHLIGHT_DEVICE_KEY", "PORCHLIGHT_LINK_SECRET"];
+    const NAMES = ["GEMINI_API_KEY", "GEMINI_MODEL", "AESO_API_KEY", "DATABASE_URL", "AUTH0_DOMAIN", "AUTH0_CLIENT_ID", "AUTH0_AUDIENCE", "PORCHLIGHT_COORDINATORS", "PORCHLIGHT_DEVICE_KEY", "PORCHLIGHT_LINK_SECRET"];
     const SERVICES = [["Gemini", "GEMINI_API_KEY"], ["Tiger Data", "DATABASE_URL"], ["AESO live", "AESO_API_KEY"], ["Auth0", "AUTH0_DOMAIN"], ["Box key", "PORCHLIGHT_DEVICE_KEY"]];
     const SOURCE = { typed: "set on this page", remembered: "remembered on this computer", environment: "from an environment variable" };
     const $ = id => document.getElementById(id);
