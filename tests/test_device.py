@@ -282,6 +282,21 @@ def test_a_help_press_survives_a_power_cut(start_bridge):
     assert got == []
 
 
+def test_a_blackout_that_takes_the_server_too_does_not_lose_an_open_call(start_bridge):
+    ns, _ = start_bridge()
+    ns["apply"]({"display": "help", "buzz": 1, "help_status": "requested", "live": True})
+    ns, _ = start_bridge()
+    got = server(ns, live=True)                 # this server has nothing in memory either
+    ns["loop"]()
+    ns["loop"]()
+    assert [g["kind"] for g in got] == ["help"]
+    ns["apply"]({"display": "ok", "buzz": 2, "help_status": "resolved", "live": True})
+    ns, _ = start_bridge()
+    got = server(ns, live=True)
+    ns["loop"]()
+    assert got == []
+
+
 def test_a_server_that_forgot_the_call_is_told_again(bridge):
     ns, _ = bridge
     ns["apply"]({"display": "visitor", "buzz": 2, "help_status": "acknowledged", "live": True})
