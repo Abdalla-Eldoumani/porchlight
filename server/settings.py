@@ -29,6 +29,7 @@ FIELDS = {
     "AUTH0_DOMAIN": {"secret": False},
     "AUTH0_CLIENT_ID": {"secret": False},
     "AUTH0_AUDIENCE": {"secret": False},
+    "PORCHLIGHT_COORDINATORS": {"secret": False},
     "PORCHLIGHT_DEVICE_KEY": {"secret": True},
     "PORCHLIGHT_LINK_SECRET": {"secret": True},
 }
