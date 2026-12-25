@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Porchlight on a cold night</title>
+  <meta name="description" content="A check-in box for people who live alone, and the server that asks their neighbours to go and look. This page runs the server through a cold night in Calgary.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;700;800&family=Atkinson+Hyperlegible+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../web/style.css">
+  <link rel="icon" href="../web/mark.svg" type="image/svg+xml">
+  <style>
+    .page { max-width: 1600px; margin: 0 auto; padding: 1.8rem 1.5rem 2.5rem; }
+    .lead h1 { font-size: 2.1rem; letter-spacing: -0.025em; }
+    .lead p { max-width: 52rem; margin: 0.6rem 0 0; color: var(--muted); }
+
+    .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 2.2rem; margin: 1.5rem 0; padding: 1rem 0; border: solid var(--rule); border-width: 1px 0; }
+    .strip .when { flex: 1 1 22rem; }
+    #time { display: block; font-weight: 800; font-size: 2.4rem; line-height: 1.1; letter-spacing: -0.04em; }
+    #mode { color: var(--muted); font-size: 0.92rem; }
+    .strip .out { display: flex; gap: 1.4rem; font-weight: 700; }
+    .strip .controls { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+    .night { display: grid; grid-template-columns: 290px minmax(0, 1fr) minmax(0, 0.72fr); gap: 2.4rem; align-items: start; }
+    .night h2 { font-size: 1rem; margin-bottom: 0.7rem; }
+    #story { margin: 1rem 0 0; min-height: 4.6rem; }
+    #people, #people ol, #log { list-style: none; margin: 0; padding: 0; }
+    .night h2 small { margin-left: 0.5rem; font-weight: 400; font-size: 0.86rem; color: var(--muted); letter-spacing: 0; }
+    #people { container-type: inline-size; }
+    #people > li { padding: 0.9rem 0; border-top: 1px solid var(--rule); }
+    #people > li:last-child { border-bottom: 1px solid var(--rule); }
+    #people h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; font-size: 1.15rem; }
+    #people h3 small { font-weight: 400; font-size: 0.86rem; color: var(--muted); letter-spacing: 0; }
+    #people h3 .status { margin-left: auto; font-size: 0.92rem; letter-spacing: 0; }
+    .why { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.92rem; }
+    #people ol { margin-top: 0.4rem; }
+    #people ol li { display: grid; grid-template-columns: 8.4rem 1fr auto; align-items: center; gap: 0.2rem 0.8rem; min-height: 2.5rem; color: var(--faint); font-size: 0.95rem; }
+    #people ol li.now { color: var(--text); }
+    #people ol li.now span { color: var(--light); font-weight: 700; }
+    #people ol div { display: flex; gap: 0.4rem; }
+    #people .btn { min-height: 2.1rem; padding: 0.15rem 0.7rem; font-size: 0.86rem; }
+
+    #log { max-height: 34rem; overflow: auto; }
+    #log li { padding: 0.45rem 0; border-top: 1px solid var(--rule); font-size: 0.9rem; }
+    #log li:has(time) { display: grid; grid-template-columns: 5rem 1fr; gap: 0.6rem; }
+    #log time { font: 0.8rem/1.7 var(--mono); color: var(--faint); white-space: nowrap; }
+    #log .alert, #log .escalated, #log .late { color: var(--alert); }
+
+    .how { max-width: 52rem; margin-top: 2.6rem; }
+    .how h2 { font-size: 1.15rem; }
+    .how p { color: var(--muted); }
+
+    @media (max-width: 1080px) { .night { grid-template-columns: 290px minmax(0, 1fr); } .night > :last-child { grid-column: 1 / -1; } #log { max-height: 18rem; } }
+    @media (max-width: 720px) {
+      .night { grid-template-columns: minmax(0, 1fr); gap: 1.8rem; }
+      .boxbody { max-width: 290px; margin: 0 auto; }
+    }
+    @container (max-width: 31rem) {
+      #people ol li { grid-template-columns: minmax(0, 1fr) auto; padding: 0.3rem 0; }
+      #people ol li span { grid-row: 2; }
+      #people ol li div { grid-column: 2; grid-row: 1 / span 2; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <a class="skip" href="#main">Skip to content</a>
+    <a class="brand" href="https://github.com/Abdalla-Eldoumani/porchlight" aria-label="Porchlight on GitHub"><img class="mark" src="../web/mark.svg" alt="" width="32" height="32"><span class="wordmark" aria-hidden="true">porchl<span class="i">i</span>ght</span></a>
+    <div class="right" id="reading"></div>
+  </header>
+  <div id="nobody" role="alert"></div>
+  <main class="page" id="main">
+    <section class="lead">
+      <h1>A cold night in Calgary</h1>
+      <p>Porchlight is a box by the door for people who live alone. When something's wrong, its server asks their neighbours to go and check, and it keeps asking until somebody says yes or there's nobody left to ask.</p>
+      <p>That server is running in this tab. It's playing January 13, 2024, when Alberta's grid nearly ran out of power and every box asked if its person was OK. Three of the five people haven't answered. The weather and the grid come from that day's records, and the people are made up.</p>
+    </section>
+
+    <section class="strip" aria-label="The clock">
+      <div class="when"><span id="time">4:00 PM</span><span id="mode">Starting Python and the server in this tab. It's about 9 MB, so give it a few seconds.</span></div>
+      <div class="out"><span id="outside"></span><span id="grid"></span></div>
+      <div class="controls">
+        <button class="btn" id="pause" onclick="setSpeed(speed ? 0 : FAST)" disabled>Pause</button>
+        <button class="btn" onclick="begin()" disabled>Start again</button>
+        <button class="btn primary" id="skip" onclick="send('/api/skip', {})" title="Go to the next thing that happens" disabled>Skip ahead</button>
+      </div>
+    </section>
+
+    <div class="night">
+      <section>
+        <h2>Margaret's box</h2>
+        <div class="boxbody" id="box">
+          <div class="screen"><div class="matrix" id="matrix" aria-hidden="true"></div><div class="line" id="boxline"></div></div>
+          <div class="presses">
+            <button class="press ok" onclick="press('ok')" disabled>I'm OK</button>
+            <button class="press help" onclick="press('help')" disabled>Help</button>
+          </div>
+        </div>
+        <p id="story" role="status"></p>
+      </section>
+      <section>
+        <h2>Who gets asked, and when <small>You can answer for them.</small></h2>
+        <ul id="people"></ul>
+      </section>
+      <section>
+        <h2>What the server did</h2>
+        <ol id="log" tabindex="0" aria-label="What the server did, newest first"><li class="muted">Nothing yet.</li></ol>
+      </section>
+    </div>
+
+    <section class="how">
+      <h2>What's running here</h2>
+      <p>The page loads the files in the repo's server folder as they are, runs them in a Python built for the browser, and asks them the same questions the real pages do. What you press stays in this tab.</p>
+      <p>On a real server each neighbour has a page of their own, and that's where a request shows up. It doesn't send a text or phone anyone yet, so it only works while that page is open.</p>
+    </section>
+  </main>
+  <footer class="made">Made by <a href="https://abdallaeldoumani.com">Abdalla Eldoumani</a>. Ibrahim Ahmed built the box. <a href="https://github.com/Abdalla-Eldoumani/porchlight">Source</a></footer>
+  <script src="../web/api.js"></script>
+  <script src="../web/nav.js"></script>
+  <script src="../web/patterns.js"></script>
+  <script src="night.js"></script>
+</body>
+</html>
