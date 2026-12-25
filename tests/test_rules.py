@@ -111,6 +111,17 @@ def test_cant_go_moves_to_next_person():
     assert a.responder == "sam"
 
 
+def test_box_stops_promising_a_visit_when_the_neighbour_backs_out():
+    e = engine()
+    e.tick(T0, COLD)
+    [a] = e.tick(T0 + timedelta(minutes=30), COLD)
+    e.volunteer_action("priya", a.id, "going", T0 + timedelta(minutes=31), 20)
+    assert "Priya is coming" in e.state["m"].text
+    e.volunteer_action("priya", a.id, "cant", T0 + timedelta(minutes=33))
+    assert a.responder == "sam"
+    assert e.state["m"].display == "ask" and "Priya" not in e.state["m"].text
+
+
 def test_no_motion_for_six_hours_in_the_daytime():
     e = engine(has_motion=True)
     morning = T0.replace(hour=8)
