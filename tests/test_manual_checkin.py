@@ -1,14 +1,10 @@
 """Manual wellness checks are separate from the existing automatic alerts."""
 import asyncio
 from datetime import timedelta
-import importlib
 
 import pytest
-from fastapi.testclient import TestClient
 
-from server.rules import Engine, Resident
-from server.store import MemoryStore
-from test_rules import COLD, MILD, T0, VOLS, engine
+from test_rules import COLD, MILD, T0, engine
 
 
 def test_caregiver_request_tracks_identity_and_notifies_once():
@@ -107,22 +103,6 @@ def test_receipt_requires_matching_pending_request():
     new = e.request_checkin("m", check.deadline, "nurse")
     e.checkin_received("m", check.id, check.deadline)
     assert new.received_at is None
-
-
-@pytest.fixture
-def api(monkeypatch):
-    module = importlib.import_module("server.app")
-    monkeypatch.setattr(module, "engine", Engine([Resident.from_json(r) for r in module.PEOPLE["residents"]], module.PEOPLE["volunteers"]))
-    monkeypatch.setattr(module, "clock", module.Clock())
-    monkeypatch.setattr(module, "last_poll", {})
-    monkeypatch.setattr(module, "store", MemoryStore())
-    values = {}
-    monkeypatch.setattr(module.settings, "get", lambda name, default=None: values.get(name, default))
-    module.start_replay(0)
-    # No lifespan: isolated tests use the replay/memory store, without keyring or live feeds.
-    client = TestClient(module.app)
-    yield module, client, values
-    client.close()
 
 
 def test_api_offline_receipt_and_ok_roundtrip(api):
