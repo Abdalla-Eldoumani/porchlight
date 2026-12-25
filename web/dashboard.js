@@ -18,14 +18,14 @@ const needsSomeone = p => ["help", "alert", "visitor", "asked"].includes(shownSt
 
 function shortLine(p) {
   const a = p.alert, c = p.box && p.box.manual_check;
-  if (p.status === "ok" && c && c.status === "pending") return ["warm", `Check-in sent · ${countdown(c)} left`];
+  if (p.status === "ok" && c && c.status === "pending") return ["warm", `Check-in sent, ${countdown(c)} left`];
   if (p.status === "ok" && c && c.status === "unanswered") return ["urgent", "Didn't answer the check-in"];
   switch (p.status) {
     case "ok": return ["", `OK at ${p.last_ok}`];
     case "waiting": return ["", `Hasn't checked in yet (by ${p.cutoff})`];
     case "asked": return ["warm", "Asked to press I'm OK"];
-    case "help": return ["urgent", `Pressed Help · asking ${a.asking}`];
-    case "alert": return ["urgent", `${a.reason} · asking ${a.asking}`];
+    case "help": return ["urgent", `Pressed Help, ${a.nobody ? "nobody is going" : "asking " + a.asking}`];
+    case "alert": return ["urgent", `${a.reason}, ${a.nobody ? "nobody is going" : "asking " + a.asking}`];
     case "visitor": return ["warm", `${a.going[0].toUpperCase() + a.going.slice(1)} is going, there by ${a.eta}`];
   }
   return ["", p.status];
@@ -66,16 +66,17 @@ function drawPerson(p) {
   personKey = key;
   const pending = c && c.status === "pending";
   const actions = [];
-  if (a && a.rule === "help" && !a.going) actions.push(el("button", { class: "btn primary", onclick: () => act(a.id, "going") }, "I'm going"));
-  if (a) actions.push(el("button", { class: "btn", onclick: () => act(a.id, "cant") }, "Ask the next person"),
-                      el("button", { class: "btn", onclick: () => act(a.id, "resolved") }, "Mark resolved"));
+  const next = a ? a.chain.slice(a.step + 1) : [];
+  if (a && !a.going) actions.push(el("button", { class: "btn primary", onclick: () => act(a.id, "going") }, "I'm going"));
+  if (next.length) actions.push(el("button", { class: "btn", onclick: () => act(a.id, "cant") }, "Ask the next person"));
+  if (a) actions.push(el("button", { class: "btn", onclick: () => act(a.id, "resolved") }, "Mark resolved"));
   actions.push(el("button", { class: a ? "btn" : "btn primary", disabled: pending, onclick: () => requestCheckin(p.id) }, pending ? "Check-in sent" : "Ask for a check-in"));
   if (c && c.status === "unanswered" && (!a || a.rule !== "help")) actions.push(el("button", { class: "btn danger", onclick: () => requestAssistance(p.id) }, "Send someone"));
   $("person").replaceChildren(...[
     el("div", { class: "who" }, el("h2", {}, p.name), el("p", {}, `${p.community} · ${p.simulated ? "simulated home" : "real box"}`)),
     el("div", { class: `state ${tone}` },
       el("div", { class: `status ${st}` }, PIN_WORD[st]),
-      el("p", {}, pending ? el("span", {}, "Check-in sent · ", el("b", { id: "cd" }, countdown(c)), ` left · ${c.received_at ? "the box has it" : "waiting for the box"}`) : line)),
+      el("p", {}, pending ? el("span", {}, "Check-in sent, ", el("b", { id: "cd" }, countdown(c)), ` left, ${c.received_at ? "the box has it" : "waiting for the box"}`) : line)),
     el("dl", { class: "facts" },
       el("dt", {}, "Last I'm OK"), el("dd", {}, eventTime(p.last_ok_at)),
       el("dt", {}, "Last moved"), el("dd", {}, eventTime(p.last_motion_at)),
@@ -85,7 +86,7 @@ function drawPerson(p) {
     a && a.message ? el("blockquote", { class: "msg", dir: "auto" }, a.message,
       el("small", {}, a.message_source === "gemini" ? "Worded by Gemini from the rule's facts" : "From a template")) : null,
     el("div", { class: "actions" }, ...actions),
-    a ? el("p", { class: "next" }, "Next on the list: " + (a.chain.slice(a.step + 1).join(" → ") || "nobody")) : null,
+    a ? el("p", { class: "next" }, `Asked so far: ${a.chain.slice(0, a.step + 1).join(", ")}. ${next.length ? "Next: " + next.join(", ") + "." : "That's everyone on the list."}`) : null,
     el("p", { id: "action-status", role: "status" })].filter(Boolean));
 }
 
@@ -94,27 +95,30 @@ function choose(id) { selected = id; pickedByHand = Date.now(); personKey = ""; 
 // ---- the whole screen ------------------------------------------------------------
 function stat(label, value, cls) { return el("div", { class: "cond" }, el("b", { class: cls || "" }, value), el("span", {}, label)); }
 
+function toast(title, text, button) {
+  const t = el("div", { class: "toast", role: "alert" }, el("b", {}, title), el("span", {}, text),
+    button ? el("button", { class: "btn primary", onclick: () => { button.act(); t.remove(); } }, button.name) : null);
+  $("toasts").append(t);
+  setTimeout(() => t.remove(), 20000);
+}
+
 // A toast and the tab title flag every new Help press, wherever the caregiver is looking.
 let knownHelp = null;
 function announce(s) {
   const help = s.residents.filter(p => p.status === "help" && p.alert);
   const ids = new Set(help.map(p => p.alert.id));
-  if (knownHelp) help.filter(p => !knownHelp.has(p.alert.id)).forEach(p => {
-    const t = el("div", { class: "toast", role: "alert" }, el("b", {}, `${p.name} pressed Help`),
-      el("span", {}, `${p.community} · ${p.simulated ? "simulated" : "real box"}`),
-      el("button", { class: "btn primary", onclick: () => { choose(p.id); t.remove(); } }, "Open"));
-    $("toasts").append(t);
-    setTimeout(() => t.remove(), 20000);
-  });
+  if (knownHelp) help.filter(p => !knownHelp.has(p.alert.id)).forEach(p =>
+    toast(`${p.name} pressed Help`, `${p.community}, ${p.simulated ? "simulated" : "real box"}`, { name: "Open", act: () => choose(p.id) }));
   knownHelp = ids;
-  document.title = (help.length ? `(${help.length}) Help · ` : "") + "Porchlight · Caregivers";
+  document.title = (s.residents.some(p => p.alert && p.alert.nobody) ? "Nobody is going! " : help.length ? `Help (${help.length}) ` : "") + "Porchlight caregivers";
 }
 
 function render(s) {
   S = s;
   announce(s);
+  drawNobody(s.residents, r => el("button", { class: "btn", onclick: () => { choose(r.id); act(r.alert.id, "going"); } }, "I'm going"));
   $("clock").textContent = s.clock;
-  $("mode").textContent = s.mode === "replay" ? `REPLAY · ${s.speed ? s.speed + "×" : "PAUSED"}` : "LIVE";
+  $("mode").textContent = s.mode === "replay" ? (s.speed ? `replay at ${s.speed}×` : "paused") : "live";
   const c = s.conditions;
   $("stats").replaceChildren(
     stat("Outside", c.temp_c == null ? "–" : `${Math.round(c.temp_c)} °C`),
@@ -133,8 +137,9 @@ function render(s) {
   $("feed").replaceChildren(...s.feed.map(f =>
     el("li", {}, el("time", {}, new Date(f.t).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit", timeZone: "America/Edmonton" })),
       el("span", { class: f.kind }, f.text))));
-  if (c.error) $("banner").replaceChildren(el("div", { class: "banner" }, "Live data: " + c.error));
-  else if ($("banner").textContent.startsWith("Live data")) $("banner").replaceChildren();
+  const trouble = s.store_error ? "The database isn't answering, so a restart now would forget the latest calls: " + s.store_error : c.error ? "Live data: " + c.error : "";
+  if (trouble) $("banner").replaceChildren(el("div", { class: "banner", "data-trouble": "1" }, trouble));
+  else if ($("banner").querySelector("[data-trouble]")) $("banner").replaceChildren();
   const day = s.now.slice(0, 10);
   if (day !== chartDay) { chartDay = day; drawChart(day); }
   else moveNowLine(s.now);
@@ -192,12 +197,17 @@ async function caregiverAction(path, body, message) {
 async function act(id, action) { return caregiverAction(`/api/alerts/${id}/${action}`, {}, { going: "Marked as going. They'll see a heart on their box.", cant: "Asked the next person.", resolved: "Resolved." }[action]); }
 async function requestCheckin(rid) { return caregiverAction(`/api/residents/${rid}/check-in`, {}, "Check-in sent. Their box is asking now."); }
 async function requestAssistance(rid) { return caregiverAction(`/api/residents/${rid}/press`, { kind: "help" }, "Asked the first person on their list."); }
-async function setMode(mode, speed) { await api("/api/mode", { mode, speed }); chartDay = null; refresh(); }
+function problem(text) { $("banner").replaceChildren(el("div", { class: "banner error", "data-trouble": "1" }, text)); }
+async function setMode(mode, speed) {
+  try { await api("/api/mode", { mode, speed }); } catch (e) { return toast("Not switched", e.message.slice(4)); }
+  chartDay = null;
+  refresh();
+}
 async function setSpeed(speed) { await api("/api/speed", { speed }); refresh(); }
 
 async function refresh() {
   try { render(await api("/api/state")); }
-  catch (e) { console.error(e); $("banner").replaceChildren(el("div", { class: "banner error" }, e.message.startsWith("401") ? "The server didn't accept your sign-in: " + e.message : "Can't reach the server. Is it still running?")); }
+  catch (e) { console.error(e); problem(e.message.startsWith("401") ? "The server didn't accept your sign-in: " + e.message : "Can't reach the server. Is it still running?"); }
 }
 
 async function refreshTrust() {
