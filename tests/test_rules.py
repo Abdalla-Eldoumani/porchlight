@@ -223,6 +223,19 @@ def test_setting_the_clock_back_does_not_hold_up_a_call():
     assert a.ack_by is None
 
 
+def test_a_restart_after_the_clock_was_set_back_keeps_the_call_moving():
+    e = engine()
+    e.device_event("m", "help", T0, MILD)
+    e.tick(T0 + timedelta(minutes=5), MILD)
+    back = T0 - timedelta(hours=1)
+    e.tick(back + timedelta(minutes=5), MILD)
+    e.tick(back + timedelta(minutes=9), MILD)
+    e = restarted(e)
+    assert e.current_alert("m").responder == "sam"
+    e.tick(back + timedelta(minutes=10), MILD)
+    assert e.current_alert("m").responder == "coordinator"
+
+
 def test_a_neighbour_who_never_arrives_does_not_hold_the_call():
     e = engine()
     a = e.device_event("m", "help", T0, MILD)
