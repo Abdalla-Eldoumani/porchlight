@@ -171,7 +171,7 @@ async def tick(last):
     now = clock.now()
     if clock.mode == "replay":
         for e in replay.passed_events(last, now):
-            engine.log(e["time"], "grid", f"AESO: {e['text']}")
+            engine.log(e["time"], "grid", e["text"])
     limit = 60 if clock.mode == "replay" else 20 * 60   # real seconds of silence
     run_rules(now, {rid for rid, t in last_poll.items() if _time.monotonic() - t >= limit})
     return now
