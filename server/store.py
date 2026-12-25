@@ -136,8 +136,8 @@ class PgStore:
         return await self._rows(
             "SELECT time, resident_id, kind AS what, NULL AS who, minutes, 0 AS alert_id, simulated, seq "
             "FROM device_events WHERE time >= %(start)s AND kind <> 'motion' "
-            "UNION ALL SELECT max(time), resident_id, 'motion', NULL, 0, 0, false, max(seq) "
-            "FROM device_events WHERE time >= %(start)s AND kind = 'motion' GROUP BY resident_id "
+            "UNION ALL (SELECT DISTINCT ON (resident_id) time, resident_id, kind, NULL, 0, 0, false, seq "
+            "FROM device_events WHERE time >= %(start)s AND kind = 'motion' ORDER BY resident_id, seq DESC NULLS LAST, time DESC) "
             "UNION ALL SELECT time, resident_id, action, detail, minutes, alert_id, false, seq "
             "FROM alert_log WHERE time >= %(start)s "
             "ORDER BY seq NULLS FIRST, time", {"start": start})
