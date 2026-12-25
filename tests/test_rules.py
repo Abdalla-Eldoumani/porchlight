@@ -94,6 +94,17 @@ def test_a_restart_remembers_a_question_and_a_checkin_nobody_answered():
     assert a.rule == "no_reply_cold" and e.state["m"].manual_check.status == "unanswered"
 
 
+def test_a_stored_row_it_cannot_read_does_not_cost_the_calls_after_it():
+    e = engine()
+    e.request_checkin("m", T0, "nurse")
+    e.device_event("m", "help", T0 + timedelta(minutes=1), MILD)
+    e.unsaved[0]["minutes"] = float("nan")
+    new = engine()
+    new.replay(e.unsaved)
+    assert new.current_alert("m").rule == "help"
+    assert "couldn't be read back" in new.feed[0]["text"]
+
+
 def test_a_restart_does_not_ask_twice_about_the_same_missed_checkin():
     e = engine()
     e.state["m"].last_ok = None
