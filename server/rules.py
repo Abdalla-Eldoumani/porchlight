@@ -155,9 +155,9 @@ class Engine:
 
     def again(self, r):
         now, rid, what, who, minutes = r["time"], r["resident_id"], r["what"], r["who"], r["minutes"] or 0
-        self.ticked = now
         if what == "clock set back":
             self.set_back(timedelta(minutes=minutes), now)
+        self.check_clock(now)       # that row can be lost in a crash, and then only the times show it
         if rid not in self.residents:
             return
         a = self.current_alert(rid)
@@ -225,6 +225,7 @@ class Engine:
             self.log(now, "checkin", f"{self.residents[rid].name}: wellness check unanswered.", rid)
 
     def request_checkin(self, rid, now, who, timeout=timedelta(minutes=5)):
+        self.check_clock(now)
         self.expire_manual_check(rid, now)
         s = self.state[rid]
         if s.manual_check and s.manual_check.status == "pending":
@@ -255,6 +256,7 @@ class Engine:
         the box for the network. Returns an alert that needs its message written, if any."""
         if kind not in BOX_EVENTS:
             raise ValueError(f"unknown event {kind}")
+        self.check_clock(now)
         r, s = self.residents[rid], self.state[rid]
         at = now - age
         tag = " (simulated)" if simulated else ""
@@ -302,6 +304,7 @@ class Engine:
         """`by` is who the coordinator is, for the record. False means the answer came too late to count."""
         if action not in ANSWERS:
             raise ValueError(f"unknown action {action}")
+        self.check_clock(now)
         a = self.alerts.get(alert_id)
         if not a or a.closed_at or vid not in a.asked + ["coordinator"]:
             return False
@@ -337,8 +340,16 @@ class Engine:
         s.display, s.text = ("help", "Help is being called") if a.rule == "help" else ("ask", "Please press I'm OK")
 
     # ---- the clock ---------------------------------------------------------
+    def check_clock(self, now):
+        """Everything that comes in goes through here first, so a computer that corrects its clock can't hold up a call."""
+        if self.ticked and now < self.ticked:
+            self.record(now, "", "clock set back", minutes=(self.ticked - now).total_seconds() / 60)
+            self.set_back(self.ticked - now, now)
+        self.ticked = now
+
     def set_back(self, by, now):
-        """The computer's clock was set back. Move the waits back with it, or an open call waits that much longer."""
+        """Move the waits back with the clock, or an open call waits that much longer."""
+        self.ticked = now
         for a in self.alerts.values():
             a.step_at -= by
             if a.eta:
@@ -380,10 +391,7 @@ class Engine:
         checking in; the caller measures that in real time. Returns alerts
         opened during this tick."""
         opened = []
-        if self.ticked and now < self.ticked:
-            self.record(now, "", "clock set back", minutes=(self.ticked - now).total_seconds() / 60)
-            self.set_back(self.ticked - now, now)
-        self.ticked = now
+        self.check_clock(now)
         cold = (conditions.get("temp_c") is not None and conditions["temp_c"] <= COLD_C
                 and conditions.get("level") in STRESSED)
         if cold and (not self.wave_active or now - self.wave_last >= WAVE_REPEAT):
