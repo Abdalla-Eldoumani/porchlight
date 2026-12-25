@@ -9,7 +9,7 @@
   --rule-2: #313847;
   --text: #eceef2;
   --muted: #9aa1ae;
-  --faint: #636a78;
+  --faint: #7d8595;
   --light: #f2b544;
   --light-soft: rgba(242, 181, 68, 0.13);
   --ok: #84cfa4;
@@ -93,6 +93,13 @@ html.contrast { --text: #fff; --muted: #d8dce6; --faint: #aeb5c4; --rule: #8590a
 .chip.bad::before { background: var(--alert); }
 .banner { border-bottom: 1px solid var(--rule); color: var(--light); padding: 0.5rem 1.5rem; font-size: 0.86rem; background: var(--surface); }
 .banner.error { color: var(--alert); }
+/* nobody is going: the only thing on these pages that's allowed to shout */
+.loud { position: sticky; top: 3.6rem; z-index: 900; max-height: 50vh; overflow: auto; background: var(--alert); color: #1d0705; padding: 0.9rem 1.5rem; }
+.loud div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.2rem; margin-bottom: 0.45rem; }
+.loud b { font-size: 1.35rem; line-height: 1.2; }
+.loud p { margin: 0; font-weight: 700; }
+.loud .btn { min-height: 2.2rem; background: #1d0705; border-color: #1d0705; color: #fff; }
+.loud :focus-visible { outline-color: #1d0705; }
 
 /* status words always carry a symbol, never colour alone */
 .status { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 700; }
@@ -159,7 +166,10 @@ html.contrast { --text: #fff; --muted: #d8dce6; --faint: #aeb5c4; --rule: #8590a
 .press.nudge { animation: nudge 1.4s ease-in-out infinite; }
 @keyframes nudge { 50% { box-shadow: 0 6px 0 rgba(0, 0, 0, 0.3), 0 0 0 9px rgba(242, 181, 68, 0.5); } }
 
+.made { padding: 1.2rem 1.5rem 1.6rem; border-top: 1px solid var(--rule); font-size: 0.92rem; color: var(--muted); }
+
 @media (max-width: 760px) {
+  .loud { position: static; max-height: none; }
   .nav { gap: 1rem; padding: 0 1rem; height: auto; min-height: 3.2rem; flex-wrap: wrap; }
   .nav .links { gap: 1rem; overflow-x: auto; height: 3rem; order: 3; flex-basis: 100%; }
 }
