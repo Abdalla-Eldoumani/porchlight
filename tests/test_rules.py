@@ -138,6 +138,20 @@ def test_a_call_everyone_turns_down_says_so_at_once():
     assert a.nobody
 
 
+def test_setting_the_clock_back_does_not_hold_up_a_call():
+    e = engine()
+    a = e.device_event("m", "help", T0, MILD)
+    e.tick(T0 + timedelta(minutes=3), MILD)
+    back = T0 - timedelta(hours=1)               # three minutes into the call the computer corrects its clock
+    e.tick(back + timedelta(minutes=3), MILD)
+    e.tick(back + timedelta(minutes=5), MILD)
+    assert a.responder == "sam"
+    e.volunteer_action("sam", a.id, "going", back + timedelta(minutes=5), 10)
+    e.tick(back - timedelta(hours=1), MILD)      # and again while Sam is on his way
+    e.tick(back - timedelta(hours=1) + timedelta(minutes=25), MILD)
+    assert a.ack_by is None
+
+
 def test_a_neighbour_who_never_arrives_does_not_hold_the_call():
     e = engine()
     a = e.device_event("m", "help", T0, MILD)
