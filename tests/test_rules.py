@@ -29,6 +29,16 @@ def test_help_escalates_to_next_volunteer_then_coordinator_and_stops():
     assert a.responder == "coordinator"
 
 
+def test_pressing_help_again_does_not_hold_up_the_next_person():
+    e = engine()
+    a = e.device_event("m", "help", T0, MILD)
+    for minute in range(1, 11):
+        e.tick(T0 + timedelta(minutes=minute), MILD)
+        if minute % 4 == 0:
+            e.device_event("m", "help", T0 + timedelta(minutes=minute), MILD)
+    assert a.responder == "coordinator"     # the same as when it's pressed once
+
+
 def test_ok_closes_a_missed_checkin_but_not_a_help_call():
     e = engine()
     e.state["m"].last_ok = None
