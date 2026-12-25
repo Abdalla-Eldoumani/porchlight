@@ -247,6 +247,29 @@ def test_a_restart_after_the_clock_was_set_back_keeps_the_call_moving():
     assert e.current_alert("m").responder == "coordinator"
 
 
+def test_a_clock_change_nobody_wrote_down_does_not_hold_up_a_call():
+    e = engine()
+    e.device_event("m", "help", T0, MILD)
+    back = T0 - timedelta(hours=1)
+    e.tick(back + timedelta(minutes=1), MILD)
+    e.device_event("m", "help", back + timedelta(minutes=2), MILD)
+    new = engine()
+    new.replay([r for r in e.unsaved if r["what"] != "clock set back"])     # lost when the server crashed without its database
+    new.tick(back + timedelta(minutes=7), MILD)
+    assert new.current_alert("m").responder == "sam"
+
+
+def test_a_press_right_after_the_clock_is_set_back_gets_its_five_minutes():
+    e = engine()
+    e.tick(T0, MILD)
+    back = T0 - timedelta(hours=1)
+    a = e.device_event("m", "help", back, MILD)
+    e.tick(back + timedelta(minutes=4), MILD)
+    assert a.responder == "priya"
+    e.tick(back + timedelta(minutes=5), MILD)
+    assert a.responder == "sam" and restarted(e).current_alert("m").step_at == a.step_at
+
+
 def test_a_neighbour_who_never_arrives_does_not_hold_the_call():
     e = engine()
     a = e.device_event("m", "help", T0, MILD)
