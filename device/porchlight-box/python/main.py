@@ -13,10 +13,11 @@ from arduino.app_utils import *
 CONFIG = json.loads((Path(__file__).parent / "device_config.json").read_text())
 FRAME = {"idle": 0, "ok": 1, "ask": 2, "help": 3, "visitor": 4}
 KINDS = [(2, "help"), (1, "ok"), (4, "motion")]      # in the order they're sent, so help never waits
-HELP_NOTE = Path(__file__).parent / "help_unsent"    # a file, so a help press on its way survives a power cut
+HELP_NOTE = Path(__file__).parent / "help_note"      # "unsent" or "open". A file, because a blackout takes the server too
 
-unsent = {"help": time.monotonic()} if HELP_NOTE.exists() else {}     # kind -> when it was pressed
-seen = {"display": None, "buzz": None, "manual_check": None, "help_status": None}
+noted = (HELP_NOTE.read_text() or "unsent") if HELP_NOTE.exists() else ""
+unsent = {"help": time.monotonic()} if noted == "unsent" else {}     # kind -> when it was pressed
+seen = {"display": None, "buzz": None, "manual_check": None, "help_status": "requested" if noted == "open" else None}
 next_poll = 0.0
 received_checkin = None
 
@@ -36,14 +37,18 @@ def keep(kind):
         return
     unsent[kind] = time.monotonic()
     if kind == "help":
-        note_help(True)
+        note("unsent")
 
 
-def note_help(unsent):
+def note(state):
+    global noted
+    if state == noted:
+        return
+    noted = state
     try:
-        HELP_NOTE.touch() if unsent else HELP_NOTE.unlink(missing_ok=True)
+        HELP_NOTE.write_text(state) if state else HELP_NOTE.unlink(missing_ok=True)
     except OSError as e:
-        print("can't keep a note of the help press:", e)
+        print("can't keep a note of the help call:", e)
 
 
 def apply(box, help_sent=False):
@@ -54,6 +59,8 @@ def apply(box, help_sent=False):
         Bridge.call("help_state", state | (4 if help_sent else 0))
         if box.get("live") and state == 0 and seen["help_status"] in ("requested", "acknowledged"):
             keep("help")     # the server restarted and forgot the call, so tell it again
+        elif "help" not in unsent:
+            note("open" if state in (1, 2) else "")
     if box["display"] != seen["display"]:
         Bridge.call("show", FRAME.get(box["display"], 0))
         seen["display"] = box["display"]
@@ -97,8 +104,6 @@ def loop():
             print("send failed, will retry:", e)
             break
         del unsent[kind]
-        if kind == "help":
-            note_help(False)
     if time.monotonic() >= next_poll:
         next_poll = time.monotonic() + 1.0
         try:
