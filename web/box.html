@@ -91,8 +91,11 @@
     async function send(kind) {
       audio = audio || new AudioContext();
       if (kind === "ok") draw("ok");           // answer the press right away, like the real box
-      const res = await fetch(`/api/device/${rid}/event`, { method: "POST", headers, body: JSON.stringify({ kind }) });
-      if (res.ok) show(await res.json());
+      try {
+        const res = await fetch(`/api/device/${rid}/event`, { method: "POST", headers, body: JSON.stringify({ kind }) });
+        if (!res.ok) throw new Error(res.status);
+        show(await res.json());
+      } catch { document.getElementById("line").textContent = "That didn't reach the server. Press it again."; }
     }
     async function poll() {
       try {
