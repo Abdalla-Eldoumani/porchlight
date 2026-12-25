@@ -318,7 +318,7 @@ async def state(who: str = Depends(auth.coordinator)):
     return {"now": now.isoformat(), "clock": f"{now:%a %b} {now.day}, {now.year} · {hm(now)}",
             "time": hm(now), "date": f"{now:%A, %B} {now.day}, {now.year}",
             "mode": clock.mode, "speed": clock.speed, "conditions": conditions(now),
-            "wave": engine.wave_active, "residents": [resident_view(rid) for rid in engine.residents],
+            "store_error": store_error or store.error, "wave": engine.wave_active, "residents": [resident_view(rid) for rid in engine.residents],
             "feed": engine.feed[-60:][::-1], "who": who}
 
 
@@ -557,7 +557,7 @@ async def volunteer_home(token: str, request: Request):
                     address=r.address if a.ack_by == v["id"] else None, mine=a.ack_by == v["id"])
         tasks.append(view)
     c = conditions(clock.now())
-    return {"name": v["name"], "language": v["language"], "clock": hm(clock.now()),
+    return {"id": v["id"], "name": v["name"], "language": v["language"], "clock": hm(clock.now()),
             "temp_c": c.get("temp_c"), "level": c.get("level"), "tasks": tasks}
 
 
