@@ -226,7 +226,7 @@ class Engine:
             self.log(now, "going", f"{self.name(vid)} is going to {r.name}, there by {hm(a.eta)}.", r.id)
         elif action == "cant":
             if a.ack_by == vid:
-                a.ack_by, a.eta = None, None
+                self.let_go(a)
             self.log(now, "cant", f"{self.name(vid)} can't go to {r.name}.", r.id)
             self.escalate(a, now)
         elif action == "resolved":
@@ -234,6 +234,12 @@ class Engine:
         else:
             raise ValueError(f"unknown action {action}")
         return True
+
+    def let_go(self, a):
+        """Whoever said yes isn't coming after all, so the box has to stop saying they are."""
+        a.ack_by = a.eta = None
+        s = self.state[a.resident_id]
+        s.display, s.text = ("help", "Help is being called") if a.rule == "help" else ("ask", "Please press I'm OK")
 
     # ---- the clock ---------------------------------------------------------
     def escalate(self, a, now):
