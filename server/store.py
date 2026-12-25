@@ -8,6 +8,7 @@ from pathlib import Path
 from .rules import BOX_EVENTS
 
 SCHEMA = Path(__file__).with_name("schema.sql").read_text()
+PATIENCE = 8    # seconds to wait for the database before carrying on from memory
 
 
 class MemoryStore:
@@ -66,8 +67,14 @@ class PgStore:
         import psycopg
         async with self.lock:
             if not self.conn or self.conn.closed:
-                conn = await psycopg.AsyncConnection.connect(self.url, autocommit=True, connect_timeout=8, tcp_user_timeout=10_000)
-                await conn.execute(SCHEMA)
+                conn = await psycopg.AsyncConnection.connect(self.url, autocommit=True, connect_timeout=PATIENCE, tcp_user_timeout=10_000,
+                                                             keepalives_idle=5, keepalives_interval=2, keepalives_count=3)
+                try:
+                    await conn.execute(f"SET statement_timeout = '{PATIENCE}s'")     # or a locked table keeps the server from starting
+                    await conn.execute(SCHEMA)
+                except Exception:
+                    await conn.close()
+                    raise
                 self.conn = conn
             return await self.conn.execute(sql, args)
 
