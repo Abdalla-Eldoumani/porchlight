@@ -138,8 +138,7 @@ async def connect_store():
 
 def pick_up(rows):
     """Put stored presses and answers back through the rules, so a restart doesn't forget an open call."""
-    rows = [dict(r, time=r["time"].astimezone(grid.TZ)) for r in rows]
-    engine.replay(sorted(rows, key=lambda r: r["time"]))
+    engine.replay([dict(r, time=r["time"].astimezone(grid.TZ)) for r in rows])
     for a in engine.alerts.values():
         if not a.closed_at:
             asyncio.create_task(write_messages(a))
