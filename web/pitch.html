@@ -44,7 +44,7 @@
     .dots button[aria-current="true"] { background: var(--amber); box-shadow: 0 0 0.6rem var(--amber-glow); width: 1.6rem; border-radius: 99px; }
     .hint { position: fixed; right: 1.2rem; bottom: 1.4rem; }
     @media (prefers-reduced-motion: reduce) { .slide, .slide.on { transition: none; transform: none; } }
-    @media (max-width: 760px) { body { overflow: auto; } .row { grid-template-columns: 1fr; } .hint { display: none; } }
+    @media (max-width: 760px) { body { overflow: auto; } .row { grid-template-columns: 1fr; } .hint { display: none; } .title .lockup { gap: 1rem; } .title .lockup img { width: 4rem; border-radius: 16px; } .title .wordmark { font-size: 2.6rem; } }
   </style>
 </head>
 <body>
@@ -55,11 +55,11 @@
       <div class="lockup"><img src="mark.svg" alt="" width="120" height="120">
         <div><div class="wordmark" aria-hidden="true">porchl<span class="i">i</span>ght</div><span class="sr-only">Porchlight</span>
         <div class="slogan">A light left on for every neighbour.</div></div></div>
-      <p>Team 1st Place Inshallah · Hack the Change 2026 · Calgary</p>
+      <p>Hack the Change 2026, Calgary. Our team is called 1st Place Inshallah.</p>
     </section>
 
     <section class="slide" aria-roledescription="slide" aria-label="2 of 6">
-      <div class="eyebrow">Saturday, January 13, 2024 · 6:44 PM · −31 °C in Calgary</div>
+      <div class="eyebrow">Saturday, January 13, 2024 at 6:44 PM, −31 °C in Calgary</div>
       <div class="alert">Every phone in Alberta: please cut your electricity use now.</div>
       <h2>An alert on your phone doesn't knock on anyone's door.</h2>
       <div class="row">
@@ -80,7 +80,7 @@
         <div class="node" role="listitem">A caregiver or volunteer is asked<small>in their language</small></div><i aria-hidden="true">→</i>
         <div class="node ok" role="listitem">"I'm with them"<small>the box shows who's coming</small></div>
       </div>
-      <p>No one answers? It moves to the next volunteer, then the community coordinator. Someone always owns the call.</p>
+      <p>If nobody answers, the next volunteer is asked too, then the community coordinator. If nobody can go, the caregivers' screen says so in red.</p>
     </section>
 
     <section class="slide" aria-roledescription="slide" aria-label="4 of 6">
@@ -116,7 +116,7 @@
     <div class="dots" id="dots"></div>
     <button class="btn" id="next" aria-label="Next slide">→</button>
   </div>
-  <div class="hint small muted">← → to move · F for full screen</div>
+  <div class="hint small muted">← → to move, F for full screen</div>
   <div class="sr-only" aria-live="polite" id="said"></div>
 
   <script src="nav.js"></script>
