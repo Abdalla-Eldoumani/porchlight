@@ -210,6 +210,7 @@ class Engine:
                 s.last_help_id = a.id
                 if a.rule != "help":    # pressing again must not restart the five minutes
                     a.step_at, a.messages = now, {}
+                    a.ack_by = a.eta = None     # a yes to a missed check-in isn't a yes to this
                 a.rule, a.reason, a.facts = "help", REASONS["help"], facts
                 self.log(now, "alert", f"{r.name} pressed HELP{tag}.", rid)
                 return a
