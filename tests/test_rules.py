@@ -50,6 +50,58 @@ def test_help_is_asked_again_when_someone_was_only_coming_for_a_missed_checkin()
     assert a.responder == "sam"
 
 
+def restarted(e):
+    """A new server, given what the old one stored."""
+    new = engine()
+    new.replay(e.unsaved)
+    return new
+
+
+def test_a_restart_picks_a_call_up_where_it_was():
+    e = engine()
+    a = e.device_event("m", "help", T0, MILD)
+    e.tick(T0 + timedelta(minutes=5), MILD)
+    b = restarted(e).current_alert("m")
+    assert (b.id, b.rule, b.opened_at, b.responder, b.step_at) == (a.id, "help", T0, "sam", T0 + timedelta(minutes=5))
+    e.volunteer_action("sam", a.id, "going", T0 + timedelta(minutes=6), 30)
+    e = restarted(e)
+    assert e.current_alert("m").eta == T0 + timedelta(minutes=36) and "Sam is coming" in e.state["m"].text
+    e.tick(T0 + timedelta(minutes=51), MILD)
+    assert e.current_alert("m").responder == "coordinator"
+
+
+def test_a_server_that_keeps_restarting_still_gets_to_the_end_of_the_list():
+    e = engine()
+    e.device_event("m", "help", T0, MILD)
+    stored = []
+    for minute in range(1, 16):
+        e.tick(T0 + timedelta(minutes=minute), MILD)
+        if minute % 4 == 0:
+            stored += e.unsaved
+            e = engine()
+            e.replay(stored)
+    assert e.current_alert("m").nobody
+
+
+def test_a_restart_remembers_a_question_and_a_checkin_nobody_answered():
+    e = engine()
+    e.device_event("m", "ok", T0 - timedelta(hours=2))
+    e.request_checkin("m", T0 - timedelta(minutes=30), "nurse")
+    e.tick(T0, COLD)
+    e = restarted(e)
+    assert e.state["m"].display == "ask" and e.state["m"].manual_check.requested_by == "nurse"
+    [a] = e.tick(T0 + timedelta(minutes=30), COLD)      # not half an hour after the restart
+    assert a.rule == "no_reply_cold" and e.state["m"].manual_check.status == "unanswered"
+
+
+def test_a_restart_does_not_ask_twice_about_the_same_missed_checkin():
+    e = engine()
+    e.state["m"].last_ok = None
+    [a] = e.tick(T0, MILD)
+    e.volunteer_action("priya", a.id, "resolved", T0 + timedelta(minutes=5))
+    assert restarted(e).tick(T0 + timedelta(minutes=6), MILD) == []
+
+
 def test_ok_closes_a_missed_checkin_but_not_a_help_call():
     e = engine()
     e.state["m"].last_ok = None
