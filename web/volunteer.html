@@ -20,12 +20,16 @@
     .eta button { flex: 1; padding: 0.8rem 0; }
     .big { width: 100%; padding: 1rem; font-size: 1.1rem; margin-top: 0.5rem; }
     .address { font-size: 1.2rem; font-weight: 700; color: var(--amber); }
+    .urgent, .trouble { color: var(--alert); font-weight: 700; }
+    .trouble { margin: 0 1.2rem 1rem; }
+    .trouble:empty { display: none; }
     .empty { margin: 2rem 1rem; padding: 2rem 1rem; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); }
   </style>
 </head>
 <body>
   <div class="topbar"><a class="brand" href="/" aria-label="Porchlight, back to the start"><img class="mark" src="mark.svg" alt="" width="32" height="32"><span class="wordmark" aria-hidden="true">porchl<span class="i">i</span>ght</span></a><span class="topright"><span class="small muted" id="clock"></span><span id="reading"></span></span></div>
   <section class="hello"><h1 id="hello">Loading…</h1><p class="muted" id="weather"></p></section>
+  <p class="trouble" id="trouble" role="alert"></p>
   <div id="tasks" aria-live="assertive"></div>
   <script src="nav.js"></script>
   <script>document.getElementById("reading").innerHTML = readingButtons();</script>
@@ -33,16 +37,29 @@
   <script>
     const token = new URLSearchParams(location.search).get("v");
     const eta = {};
+    let readUntil = 0;       // what the page said about a tap stays up for a while; load() clears the rest
+    function trouble(text, seconds = 0) {
+      const p = document.getElementById("trouble");
+      if (p.textContent !== text) p.textContent = text;
+      readUntil = Date.now() + seconds * 1000;
+    }
     async function act(id, action) {
-      await fetch(`/api/v/${token}/alerts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, eta_min: eta[id] || 20 }) });
+      let said = "";
+      try {
+        const res = await fetch(`/api/v/${token}/alerts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, eta_min: eta[id] || 20 }) });
+        if (!res.ok) said = `${(await res.json()).detail}.`;
+      } catch { said = "That didn't get through. Check your connection and tap it again."; }
+      trouble(said, 20);
       load();
     }
     function task(t) {
       const box = el("article", { class: `task ${t.rule === "help" ? "help" : ""}` },
         el("div", { class: `status ${t.rule === "help" ? "help" : "alert"}` }, t.reason),
         el("h2", {}, t.name, " ", el("span", { class: "muted small" }, t.community)),
-        t.message ? el("p", { dir: "auto" }, t.message) : null);
+        t.message ? el("p", { dir: "auto" }, t.message) : null,
+        t.nobody ? el("p", { class: "urgent" }, "Everyone on the list has been asked and nobody is going yet. Can you?")
+          : t.mine || t.asking_id === me ? null : el("p", { class: "muted" }, `It's still open. ${t.asking[0].toUpperCase() + t.asking.slice(1)} has been asked too.`));
       if (t.mine) {
         box.append(el("p", {}, "You said you'd be there by ", el("b", {}, t.eta), "."),
           el("p", { class: "address" }, t.address),
@@ -58,20 +75,30 @@
       }
       return box;
     }
-    let lastIds = null;
+    let lastKey = null, known = null, me = null;
     async function load() {
-      const res = await fetch(`/api/v/${token}`);
-      if (!res.ok) { document.getElementById("hello").textContent = "This link isn't valid."; return; }
+      let res;
+      try {
+        res = await fetch(`/api/v/${token}`);
+        if (res.status >= 500) throw new Error(res.status);
+      } catch {     // without this, a page that has lost the server looks the same as a quiet evening
+        return trouble("This page has lost its connection, so a request for you wouldn't show up. Trying again.");
+      }
+      if (!res.ok) { document.getElementById("hello").textContent = "This link doesn't open"; return trouble(`${(await res.json()).detail}.`); }
+      if (Date.now() > readUntil) trouble("");
       const v = await res.json();
+      me = v.id;
       v.tasks.sort((a, b) => (b.rule === "help") - (a.rule === "help"));   // a Help press always comes first
       document.getElementById("hello").textContent = `Hi ${v.name}`;
       document.getElementById("clock").textContent = v.clock;
       document.getElementById("weather").textContent = v.temp_c == null ? "" :
         `${Math.round(v.temp_c)} °C outside${["alert", "emergency"].includes(v.level) ? ", and Alberta's grid is strained" : ""}.`;
-      const ids = v.tasks.map(t => `${t.id}:${t.mine}:${t.message ? 1 : 0}`).join(",");
-      if (ids === lastIds) return;            // don't redraw under someone's thumb
-      if (lastIds !== null && v.tasks.length > lastIds.split(",").filter(Boolean).length && navigator.vibrate) navigator.vibrate([200, 100, 200]);
-      lastIds = ids;
+      const key = JSON.stringify(v.tasks.map(t => [t.id, t.rule, t.mine, t.step, t.nobody, !!t.message]));
+      if (key === lastKey) return;            // don't redraw under someone's thumb
+      lastKey = key;
+      const requests = v.tasks.filter(t => !t.mine).map(t => `${t.id} ${t.rule}`);       // a missed check-in that turns into help is new too
+      if (known && requests.some(r => !known.includes(r)) && navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      known = requests;
       document.getElementById("tasks").replaceChildren(...(v.tasks.length ? v.tasks.map(task)
         : [el("div", { class: "empty muted" }, "Nothing right now. When someone needs a visit, it shows up here.")]));
     }
