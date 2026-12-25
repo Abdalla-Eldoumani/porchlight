@@ -48,3 +48,21 @@ def test_stored_rows_bring_back_the_same_calls(kind):
     assert new.state["m"] == e.state["m"]
     assert [s["kind"] for s in sent] == ["help", "motion", "ok"]
     assert sent[0]["time"] == T0 - timedelta(seconds=30)      # when she pressed it, not when it got here
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="set TEST_DATABASE_URL to run this against Postgres")
+def test_a_locked_table_does_not_keep_the_server_waiting(monkeypatch):
+    import psycopg
+    url = os.environ["TEST_DATABASE_URL"]
+    monkeypatch.setattr("server.store.PATIENCE", 1)
+
+    async def start():
+        store = PgStore(url)
+        await asyncio.wait_for(store.init(), 5)
+        await store.close()
+
+    asyncio.run(start())        # makes the tables
+    with psycopg.connect(url) as other:
+        other.execute("LOCK TABLE alert_log IN ACCESS EXCLUSIVE MODE")
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            asyncio.run(start())
