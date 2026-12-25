@@ -10,6 +10,10 @@ With nothing set, the server plays the 2024 replay, keeps it in memory, and open
 - `PORCHLIGHT_DEVICE_KEY` is the key the boxes send.
 - `PORCHLIGHT_LINK_SECRET` makes each volunteer's link private. The demo links are in this repo, so the server refuses them from other computers.
 
+Run one server process. The open calls live in its memory, so two of them would each know about half.
+
+The people come from `data/demo_people.json`, and there's no page for adding them yet. A real setup means editing that file on the server. Don't commit real names and addresses.
+
 To show the demo to other people, set only `PORCHLIGHT_OPEN=1`. Anyone who can reach the server can then use all of it.
 
 ## With Docker
