@@ -108,15 +108,20 @@ def conditions(now):
     return replay.conditions(now) if clock.mode == "replay" else live.conditions(now)
 
 
+async def recent(store, now):
+    return [dict(r, time=r["time"].astimezone(grid.TZ)) for r in await store.since(now - REMEMBER)]
+
+
 async def connect_store():
     """Switch to Postgres / Tiger Data when a database URL is set, or back to
     memory when it is cleared. A failed connection keeps the current store."""
     global store, store_error
-    url, start = settings.get("DATABASE_URL"), clock.now() - REMEMBER
+    url = settings.get("DATABASE_URL")
+    now = clock.now() if clock.mode == "live" else datetime.now(grid.TZ)
     new = PgStore(url) if url else MemoryStore()
     try:
         await new.init()
-        stored = await new.since(start) if clock.mode == "live" else []
+        rows = await recent(new, now)       # never the replay's, because those say 2024
     except Exception as e:
         store_error = f"{type(e).__name__}: {e}"[:300]
         if "ProactorEventLoop" in store_error:  # Windows: psycopg's async mode needs the selector loop
@@ -126,8 +131,11 @@ async def connect_store():
     if isinstance(old, MemoryStore):
         for row in old.rows:
             store.add(row)
+        rows += [r for r in old.rows if r["time"] >= now - REMEMBER]
         if clock.mode == "live":
-            pick_up(stored + [r for r in old.rows if r["time"] >= start])
+            pick_up(rows)
+        elif help_is_waiting(rows):
+            go_live(rows)
     for hour in sorted(replay.hours):
         store.add_grid(hour, "aeso_ets_2024", replay.conditions(hour))
     await store.saved()
@@ -138,10 +146,25 @@ async def connect_store():
 
 def pick_up(rows):
     """Put stored presses and answers back through the rules, so a restart doesn't forget an open call."""
-    engine.replay([dict(r, time=r["time"].astimezone(grid.TZ)) for r in rows])
+    engine.replay(rows)
     for a in engine.alerts.values():
         if not a.closed_at:
             asyncio.create_task(write_messages(a))
+
+
+def help_is_waiting(rows):
+    """A real call for help comes before the replay, even when nobody set this server to live."""
+    then = Engine(engine.residents.values(), engine.volunteers.values())
+    then.replay(rows)
+    return any(a.rule == "help" and not a.closed_at for a in then.alerts.values())
+
+
+def go_live(rows):
+    last_poll.clear()
+    clock.live()
+    pick_up(rows)
+    engine.log(clock.now(), "mode", "Live: AESO and weather now.")
+    asyncio.create_task(live.refresh(http, settings.get("AESO_API_KEY")))
 
 
 def keep():
@@ -366,12 +389,7 @@ async def mode(mode: str = Body(embed=True), speed: float = Body(DEFAULT_SPEED, 
     elif mode == "live":
         if clock.mode != "live":
             await store.saved()
-            rows = await store.since(datetime.now(grid.TZ) - REMEMBER)
-            last_poll.clear()
-            clock.live()
-            pick_up(rows)
-            engine.log(clock.now(), "mode", "Live: AESO and weather now.")
-            asyncio.create_task(live.refresh(http, settings.get("AESO_API_KEY")))
+            go_live(await recent(store, datetime.now(grid.TZ)))
     else:
         raise HTTPException(400, "mode is live or replay")
     return {"ok": True}
