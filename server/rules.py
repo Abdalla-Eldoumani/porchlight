@@ -6,6 +6,7 @@ import itertools
 
 ESCALATE_AFTER = timedelta(minutes=15)
 ESCALATE_HELP_AFTER = timedelta(minutes=5)
+LATE = timedelta(minutes=15)            # past the time a neighbour gave before the next person is asked
 WAVE_WAIT = timedelta(minutes=30)       # how long a cold-weather check-in waits for "I'm OK"
 WAVE_REPEAT = timedelta(hours=3)
 RECENT_OK = timedelta(hours=1)          # an OK this recent counts as already checked in
@@ -67,6 +68,13 @@ class Alert:
     @property
     def responder(self):
         return self.chain[self.step]
+
+    @property
+    def due(self):
+        """When the next person is asked if nobody says anything before then."""
+        if self.ack_by:
+            return self.eta + LATE
+        return self.step_at + (ESCALATE_HELP_AFTER if self.rule == "help" else ESCALATE_AFTER)
 
 
 @dataclass
@@ -242,6 +250,13 @@ class Engine:
         s.display, s.text = ("help", "Help is being called") if a.rule == "help" else ("ask", "Please press I'm OK")
 
     # ---- the clock ---------------------------------------------------------
+    def move_on(self, a, now):
+        """The person being asked didn't answer in time, or whoever said yes is late."""
+        if a.ack_by:
+            self.log(now, "late", f"{self.name(a.ack_by)} said {hm(a.eta)} for {self.residents[a.resident_id].name} and we haven't heard since.", a.resident_id)
+            self.let_go(a)
+        self.escalate(a, now)
+
     def escalate(self, a, now):
         if a.step < len(a.chain) - 1:
             a.step, a.step_at = a.step + 1, now
@@ -280,9 +295,8 @@ class Engine:
                     self.device_event(rid, "ok", now, simulated=True)
                     continue
             if a:
-                wait = ESCALATE_HELP_AFTER if a.rule == "help" else ESCALATE_AFTER
-                if not a.ack_by and now - a.step_at >= wait:
-                    self.escalate(a, now)
+                if now >= a.due:
+                    self.move_on(a, now)
                 continue
             if rid in quiet and not s.offline_alerted:
                 s.offline_alerted = True
