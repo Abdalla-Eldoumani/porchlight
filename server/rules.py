@@ -14,6 +14,7 @@ NO_MOTION = timedelta(hours=6)
 COLD_C = -25.0
 STRESSED = ("alert", "emergency")
 BOX_EVENTS = ("ok", "help", "motion")
+ANSWERS = ("going", "cant", "resolved")
 
 def hm(dt):
     """3:05 PM. strftime's %-I does not work on Windows."""
@@ -125,6 +126,7 @@ class Engine:
         self.state = {rid: State() for rid in self.residents}
         self.alerts = {}
         self.feed = []
+        self.unsaved = []        # what changed the state since the server last stored it, for replay()
         self.wave_active = False
         self.wave_last = None
         self.ticked = None
@@ -134,6 +136,35 @@ class Engine:
     def log(self, now, kind, text, rid=None):
         self.feed.append({"t": now.isoformat(), "kind": kind, "text": text, "rid": rid})
         del self.feed[:-200]
+
+    def record(self, now, rid, what, who=None, minutes=None, alert_id=0, simulated=False):
+        self.unsaved.append({"time": now, "resident_id": rid, "what": what, "who": who, "minutes": minutes,
+                             "alert_id": alert_id, "simulated": simulated})
+
+    def replay(self, rows):
+        """Start again from stored rows, oldest first. They go through the same code
+        as the first time, so an open call comes back with the same people asked."""
+        self.reset()
+        self._ids = itertools.count(next((r["alert_id"] for r in rows if r["what"] == "opened"), 1))
+        for r in rows:
+            now, rid, what, who = r["time"], r["resident_id"], r["what"], r["who"]
+            if rid not in self.residents:
+                continue
+            self.ticked, a = now, self.current_alert(rid)
+            if what in BOX_EVENTS:
+                self.device_event(rid, what, now, simulated=r["simulated"], age=timedelta(minutes=r["minutes"] or 0))
+            elif what == "asked":
+                self.ask(rid, now)
+                self.wave_active, self.wave_last = True, now
+            elif what == "check-in":
+                self.request_checkin(rid, now, who, timedelta(minutes=r["minutes"]))
+            elif what == "opened" and not a and who in REASONS:
+                self.open_alert(rid, who, now, self.facts(rid, now, None))
+            elif what == "moved on" and a:
+                self.move_on(a, now)
+            elif what in ANSWERS and a:
+                self.volunteer_action(who if who in self.volunteers else "coordinator", a.id, what, now, r["minutes"])
+        self.unsaved = []
 
     def name(self, who):
         if who == "coordinator":
@@ -147,8 +178,28 @@ class Engine:
                   chain=list(r.volunteers) + ["coordinator"], step_at=now)
         self.alerts[a.id] = a
         s.alert_id = a.id
+        if rule == "missed_checkin":
+            s.missed_for = now.date()
+        elif rule == "box_offline":
+            s.offline_alerted = True
+        elif rule == "no_motion":
+            s.motion_alert_for = self.last_active(rid)
+        elif rule == "no_reply_cold":
+            s.wave_at = None
+        self.record(now, rid, "opened", rule, alert_id=a.id)
         self.log(now, "alert", f"{r.name}: {reason}. Asking {self.name(a.responder)}.", rid)
         return a
+
+    def ask(self, rid, now):
+        s = self.state[rid]
+        s.wave_at, s.display, s.text = now, "ask", "Please press I'm OK"
+        s.buzz += 1
+        s.buzz_pattern = "default"
+        self.record(now, rid, "asked")
+
+    def last_active(self, rid):
+        s = self.state[rid]
+        return max((t for t in (s.last_ok, s.last_motion) if t), default=None)
 
     def box_seen(self, rid):
         self.state[rid].offline_alerted = False
@@ -171,6 +222,7 @@ class Engine:
         s.manual_check = ManualCheck(next(self._check_ids), rid, now, now + timeout, who)
         s.buzz += 1
         s.buzz_pattern = "wellness"
+        self.record(now, rid, "check-in", who, timeout.total_seconds() / 60)
         self.log(now, "checkin", f"{who} requested a wellness check for {self.residents[rid].name}.", rid)
         return s.manual_check
 
@@ -197,6 +249,7 @@ class Engine:
         at = now - age
         tag = " (simulated)" if simulated else ""
         a = self.current_alert(rid)
+        self.record(now, rid, kind, minutes=age.total_seconds() / 60, simulated=simulated)
         if kind == "motion":
             s.last_motion = max(at, s.last_motion or at)
             return None
@@ -235,13 +288,17 @@ class Engine:
         s.last_help_id = a.id
         return a
 
-    def volunteer_action(self, vid, alert_id, action, now, eta_min=None):
+    def volunteer_action(self, vid, alert_id, action, now, eta_min=None, by=None):
+        """`by` is who the coordinator is, for the record. False means the answer came too late to count."""
+        if action not in ANSWERS:
+            raise ValueError(f"unknown action {action}")
         a = self.alerts.get(alert_id)
         if not a or a.closed_at or vid not in a.asked + ["coordinator"]:
             return False
         if action == "going" and a.ack_by not in (None, vid):
             return False                # somebody else said yes first
         r, s = self.residents[a.resident_id], self.state[a.resident_id]
+        self.record(now, r.id, action, by or vid, eta_min, a.id)
         if action == "going":
             a.ack_by, a.eta = vid, now + timedelta(minutes=int(eta_min or 20))
             a.declined.discard(vid)
@@ -259,10 +316,8 @@ class Engine:
                 a.declined.add(vid)
             if not a.ack_by and (vid == "coordinator" or a.responder in a.declined):
                 self.escalate(a, now)
-        elif action == "resolved":
-            self.close(a, now, vid, f"{self.name(vid)} checked in, all good")
         else:
-            raise ValueError(f"unknown action {action}")
+            self.close(a, now, vid, f"{self.name(vid)} checked in, all good")
         return True
 
     def let_go(self, a):
@@ -325,9 +380,7 @@ class Engine:
             for rid, s in self.state.items():
                 recent = s.last_ok and now - s.last_ok < RECENT_OK
                 if not self.current_alert(rid) and not recent:
-                    s.wave_at, s.display, s.text = now, "ask", "Please press I'm OK"
-                    s.buzz += 1
-                    s.buzz_pattern = "default"
+                    self.ask(rid, now)
         self.wave_active = cold
 
         for rid, r in self.residents.items():
@@ -339,25 +392,22 @@ class Engine:
                     continue
             if a:
                 if now >= a.due and not a.nobody:
+                    self.record(now, rid, "moved on", alert_id=a.id)
                     self.move_on(a, now)
                 continue
             if rid in quiet and not s.offline_alerted:
-                s.offline_alerted = True
                 opened.append(self.open_alert(rid, "box_offline", now, self.facts(rid, now, conditions)))
                 continue
             if s.wave_at and now - s.wave_at >= WAVE_WAIT:
-                s.wave_at = None
                 opened.append(self.open_alert(rid, "no_reply_cold", now, self.facts(rid, now, conditions)))
                 continue
             checked_today = s.last_ok and s.last_ok.date() == now.date()
             if now.time() >= r.cutoff and not checked_today and s.missed_for != now.date():
-                s.missed_for = now.date()
                 opened.append(self.open_alert(rid, "missed_checkin", now, self.facts(rid, now, conditions)))
                 continue
             if r.has_motion and 8 <= now.hour < 22:
-                active = max([t for t in (s.last_ok, s.last_motion) if t], default=None)
+                active = self.last_active(rid)
                 if active and now - active >= NO_MOTION and s.motion_alert_for != active:
-                    s.motion_alert_for = active
                     opened.append(self.open_alert(rid, "no_motion", now, self.facts(rid, now, conditions)))
         return opened
 
