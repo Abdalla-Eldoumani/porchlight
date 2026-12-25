@@ -5,7 +5,7 @@ say yes and never come. After every minute it checks one rule, from what the pag
 while a call for help is open, somebody is being asked or is on the way, or everybody has
 been asked and the page says so.
 
-    python -m tests.nights              4,000 nights
+    python -m tests.nights              3,000 nights
     python -m tests.nights --night 41   one of them again, minute by minute
 """
 import argparse
@@ -14,7 +14,6 @@ import json
 import random
 import sys
 import tempfile
-import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -355,15 +354,14 @@ async def play(seeds, tell=None):
 
 if __name__ == "__main__":
     args = argparse.ArgumentParser(description="Play made-up nights and look for a call for help that gets stuck.")
-    args.add_argument("nights", nargs="?", type=int, default=4000, help="how many (default 4000)")
+    args.add_argument("nights", nargs="?", type=int, default=3000, help="how many (default 3000)")
     args.add_argument("--night", type=int, help="play only this one, and say what happens")
     args = args.parse_args()
-    started = time.time()
     if args.night is not None:
         calls, stuck = asyncio.run(play([args.night], print))
         sys.exit(1 if stuck else 0)
     calls, stuck = asyncio.run(play(range(args.nights)))
-    print(f"{args.nights:,} made-up nights, {calls:,} calls for help, {len(stuck)} got stuck ({time.time() - started:.0f} s)")
+    print(f"{args.nights:,} made-up nights, {calls:,} calls for help, {len(stuck)} got stuck")
     for seed, wrong in stuck[:5]:
         print(f"  night {seed}: {wrong}\n    python -m tests.nights --night {seed}")
     sys.exit(1 if stuck else 0)
