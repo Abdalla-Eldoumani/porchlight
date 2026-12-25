@@ -188,7 +188,7 @@ def alert_view(a, lang="en"):
     if not a:
         return None
     return {"id": a.id, "rule": a.rule, "reason": a.reason, "opened_at": a.opened_at.isoformat(),
-            "asking": engine.name(a.responder), "asking_id": a.responder,
+            "asking": engine.name(a.responder), "asking_id": a.responder, "asked": a.asked,
             "chain": [engine.name(v) for v in a.chain], "step": a.step,
             "going": engine.name(a.ack_by) if a.ack_by else None,
             "eta": hm(a.eta) if a.eta else None,
@@ -480,7 +480,7 @@ async def volunteer_home(token: str):
     v = volunteer_for(token)
     tasks = []
     for a in engine.alerts.values():
-        if a.closed_at or v["id"] not in (a.responder, a.ack_by):
+        if a.closed_at or v["id"] not in ([a.ack_by] if a.ack_by else a.asked):
             continue
         r = engine.residents[a.resident_id]
         view = alert_view(a, v["language"])
@@ -500,7 +500,9 @@ async def volunteer_act(token: str, alert_id: int, action: str = Body(embed=True
         raise HTTPException(400)
     now = clock.now()
     if not engine.volunteer_action(v["id"], alert_id, action, now, eta_min):
-        raise HTTPException(409, "This request was already handled")
+        a = engine.alerts.get(alert_id)
+        raise HTTPException(409, f"{engine.name(a.ack_by)} is already on the way" if a and not a.closed_at and a.ack_by
+                            else "Someone has already taken care of this one")
     a = engine.alerts[alert_id]
     await store.add_alert_log(now, alert_id, a.resident_id, action, v["id"])
     if action == "going":
