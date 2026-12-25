@@ -17,7 +17,7 @@ window.fetch = (path, init = {}) => !String(path).startsWith("/api/") ? network(
   server.postMessage({ method: init.method || "GET", path, body: init.body || "" }, [port2]);
 });
 
-/** Fill a node only when its words change, so a click or a screen reader isn't cut off twice a second. */
+// Fill a node only when its words change, so a click or a screen reader isn't cut off twice a second.
 function put(node, ...children) {
   const next = el("div", {}, ...children);
   if (next.textContent === node.textContent) return;
@@ -66,7 +66,7 @@ function turn(r, a, name, i) {
     el("div", {}, going ? [say("resolved", "I'm there"), say("cant", "I can't after all")] : asked && !a.going ? [say("going", "I'm going"), say("cant", "I can't")] : []));
 }
 function answer(name, alert, action) {
-  const { id, token } = people[name];
+  const { token } = people[name];
   return send(token ? `/api/v/${token}/alerts/${alert}` : `/api/alerts/${alert}/${action}`, { action, eta_min: 15 });
 }
 async function send(path, body) {
@@ -84,7 +84,7 @@ async function refresh() {
   put($("outside"), `${Math.round(S.conditions.temp_c)} °C outside`);
   put($("grid"), GRID[S.conditions.level]);
   $("grid").className = "level " + S.conditions.level;
-  $("pause").disabled = $("skip").disabled = over;
+  document.querySelectorAll("#pause, #skip, .press").forEach(b => { b.disabled = over; });
   const margaret = S.residents.find(r => r.id === "margaret");
   drawBox(margaret.box);
   put($("story"), story(margaret));
@@ -97,7 +97,7 @@ function setSpeed(to) {
   put($("pause"), to ? "Pause" : "Play");
   return api("/api/speed", { speed: to });
 }
-/** From 3:15 PM, skip ahead until somebody hasn't answered. */
+// From 3:15 PM, skip ahead until somebody hasn't answered.
 async function begin() {
   await api("/api/mode", { mode: "replay", speed: FAST });
   await setSpeed(FAST);
@@ -119,7 +119,9 @@ server.onmessage = async ({ data }) => {
   people = Object.fromEntries((await api("/api/volunteer-links")).map(v => [v.name, v]));
   people["the coordinator"] = { id: "coordinator" };
   await begin();
-  document.querySelectorAll("button:disabled").forEach(b => { b.disabled = false; });
-  document.addEventListener("visibilitychange", () => api("/api/speed", { speed: document.hidden ? 0 : speed }));
+  $("again").disabled = false;
+  const look = () => api("/api/speed", { speed: document.hidden ? 0 : speed });     // the night waits while nobody's looking
+  document.addEventListener("visibilitychange", look);
+  look();
   for (;;) { await wait(500); await refresh().catch(console.error); }
 };
