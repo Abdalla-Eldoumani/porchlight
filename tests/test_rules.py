@@ -62,6 +62,25 @@ def test_ok_closes_a_missed_checkin_but_not_a_help_call():
     assert h.closed_at is None
 
 
+def test_an_ok_from_before_the_call_does_not_close_it():
+    e = engine()
+    e.state["m"].last_ok = None
+    [a] = e.tick(T0, MILD)
+    e.device_event("m", "ok", T0 + timedelta(minutes=5), age=timedelta(minutes=30))     # held back by the Wi-Fi
+    assert a.closed_at is None and e.state["m"].last_ok == T0 - timedelta(minutes=25)
+    e.device_event("m", "ok", T0 + timedelta(minutes=6))
+    assert a.closed_at is not None
+
+
+def test_an_ok_from_before_the_cold_weather_question_does_not_answer_it():
+    e = engine()
+    e.tick(T0, COLD)
+    e.device_event("m", "ok", T0 + timedelta(minutes=5), age=timedelta(minutes=20))
+    assert e.state["m"].display == "ask"
+    [a] = e.tick(T0 + timedelta(minutes=30), COLD)
+    assert a.rule == "no_reply_cold"
+
+
 def test_missed_checkin_fires_once_per_day():
     e = engine()
     e.state["m"].last_ok = None
