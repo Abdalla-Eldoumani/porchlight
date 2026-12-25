@@ -41,10 +41,9 @@
     table { width: 100%; border-collapse: collapse; }
     th, td { text-align: left; padding: 0.55rem 0.4rem; border-bottom: 1px solid var(--line); vertical-align: top; }
     th { color: var(--muted); font-weight: 700; font-size: 0.85rem; }
-    .promise { border-left: 4px solid var(--mint); }
-    .warn { border-left: 4px solid var(--coral); }
     .sources { font-size: 0.86rem; color: var(--muted); }
     .sources li { margin: 0.35rem 0; }
+    .made { max-width: 62rem; margin: 0 auto; }
     .cta { display: flex; gap: 0.8rem; flex-wrap: wrap; margin-top: 1.4rem; }
     @media (max-width: 760px) { .hero, .two, .stats { grid-template-columns: 1fr; } .hero .glow { display: none; } }
   </style>
@@ -54,7 +53,6 @@
   <main class="page" id="main">
     <header class="hero">
       <div>
-        <div class="eyebrow">How it works</div>
         <h1>A light left on for every neighbour.</h1>
         <p>Porchlight helps nurses, home-care workers, family and volunteer neighbours keep an eye on people who live alone, and gets someone to the door when they don't answer, especially when the cold or the power grid turns dangerous.</p>
         <div class="cta"><a class="btn primary" href="/">Watch the January 13 replay</a><a class="btn" href="pitch.html">See the pitch</a></div>
@@ -90,8 +88,8 @@
       <ol class="steps">
         <li><div><b>A small box by the door.</b>I'm OK, Help, and a light that says what's going on. No camera, no microphone, nothing to wear.</div></li>
         <li><div><b>It watches the weather and the grid.</b>When it's −25 °C or colder and the grid operator is on alert, every box asks: are you OK? One press answers.</div></li>
-        <li><div><b>No answer in 30 minutes, or a Help press?</b>Porchlight asks the first volunteer on that person's list, a neighbour they already know, in the volunteer's own language, on their phone.</div></li>
-        <li><div><b>Nobody takes it?</b>After 15 minutes (5 for a Help press) it moves to the next volunteer, then to the community coordinator. Someone always owns the call.</div></li>
+        <li><div><b>No answer in 30 minutes, or a Help press?</b>Porchlight asks the first volunteer on that person's list, a neighbour they already know, in the volunteer's own language. The request shows up on a page they keep open on their phone.</div></li>
+        <li><div><b>Nobody takes it?</b>After 15 minutes (5 for a Help press) the next volunteer is asked too, then the community coordinator. If nobody says yes, the caregivers' page says so in red until someone goes.</div></li>
         <li><div><b>The volunteer taps "I'm going", then "I'm with them, all good".</b>The box tells the person who is coming and roughly when, so they're not left wondering.</div></li>
         <li><div><b>A caregiver can ask any time.</b>"Ask for a check-in" on the dashboard makes the box buzz and ask. No I'm OK within 5 minutes, and the card says so, so the caregiver can send someone.</div></li>
       </ol>
@@ -101,7 +99,7 @@
     <section aria-labelledby="h-trust">
       <h2 id="h-trust">Privacy, safety, and who's in charge</h2>
       <div class="two">
-        <div class="card promise">
+        <div class="card">
           <h3>What we keep, and what we don't</h3>
           <ul>
             <li>Button presses, a plain "someone moved" signal if the box has a motion sensor, the times, and which volunteer helped. That's it.</li>
@@ -110,10 +108,11 @@
             <li>Coordinators sign in; volunteers get a private link that only shows the people they're asked about.</li>
           </ul>
         </div>
-        <div class="card warn">
+        <div class="card">
           <h3>What Porchlight is not</h3>
           <ul>
             <li>It is not 911. Every Help message tells the volunteer to call 911 if it looks like an emergency.</li>
+            <li>It doesn't text or phone anyone yet, so a request only reaches a volunteer who has their page open.</li>
             <li>It doesn't guess about health. Messages say only what happened.</li>
             <li>If the box loses power or internet, that alone asks a volunteer to check.</li>
           </ul>
@@ -125,12 +124,12 @@
       <h2 id="h-access">Made for the people who'll use it</h2>
       <div class="two">
         <div class="card"><h3>For the person at home</h3><ul><li>Nothing to log into, nothing to charge, nothing to wear.</li><li>The light shows a picture and a word, never colour alone.</li><li>It works the same at 3 AM as at noon.</li></ul></div>
-        <div class="card"><h3>For volunteers and coordinators</h3><ul><li>Messages in English, Arabic, Chinese and French.</li><li>Bigger text and high contrast buttons at the top of every screen.</li><li>Every status pairs a symbol with a word, and everything works from the keyboard.</li></ul></div>
+        <div class="card"><h3>For volunteers and coordinators</h3><ul><li>Messages in English, Arabic, Chinese and French when Gemini is switched on. Without it they're in English.</li><li>Bigger text and high contrast buttons at the top of every screen.</li><li>Every status pairs a symbol with a word, and everything works from the keyboard.</li></ul></div>
       </div>
     </section>
 
     <section aria-labelledby="h-data">
-      <h2 id="h-data">Real data, not made up</h2>
+      <h2 id="h-data">Where the data comes from</h2>
       <table>
         <thead><tr><th>What</th><th>Where it comes from</th><th>Used for</th></tr></thead>
         <tbody>
@@ -157,7 +156,7 @@
 
     <section aria-labelledby="h-built">
       <h2 id="h-built">Built with</h2>
-      <p class="lead">Arduino UNO Q for the box. Python and FastAPI on the server. Tiger Data (TimescaleDB) for the history of presses and grid readings. Gemini writes the volunteer messages. Auth0 signs coordinators in. Hosted on Vultr.</p>
+      <p class="lead">Arduino UNO Q for the box. Python and FastAPI on the server. Tiger Data (TimescaleDB) for the history of presses and grid readings. Gemini writes the volunteer messages. Auth0 signs coordinators in. There's a Docker setup for a small Vultr server.</p>
     </section>
 
     <section aria-labelledby="h-src">
@@ -173,6 +172,7 @@
       </ol>
     </section>
   </main>
+  <footer class="made">Made by <a href="https://abdallaeldoumani.com">Abdalla Eldoumani</a>. Ibrahim Ahmed built the box. <a href="https://github.com/Abdalla-Eldoumani/porchlight">Source</a></footer>
   <script src="nav.js"></script>
   <script>renderNav();</script>
 </body>
