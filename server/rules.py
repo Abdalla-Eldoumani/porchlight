@@ -126,6 +126,7 @@ class Engine:
         self.feed = []
         self.wave_active = False
         self.wave_last = None
+        self.ticked = None
         self._ids = itertools.count(1)
 
     # ---- helpers -------------------------------------------------------
@@ -264,6 +265,20 @@ class Engine:
         s.display, s.text = ("help", "Help is being called") if a.rule == "help" else ("ask", "Please press I'm OK")
 
     # ---- the clock ---------------------------------------------------------
+    def set_back(self, by):
+        """The computer's clock was set back. Move the waits back with it, or an open call waits that much longer."""
+        for a in self.alerts.values():
+            a.step_at -= by
+            if a.eta:
+                a.eta -= by
+        for s in self.state.values():
+            if s.wave_at:
+                s.wave_at -= by
+            if s.manual_check:
+                s.manual_check.deadline -= by
+        if self.wave_last:
+            self.wave_last -= by
+
     def move_on(self, a, now):
         """The person being asked didn't answer in time, or whoever said yes is late."""
         if a.ack_by:
@@ -292,6 +307,9 @@ class Engine:
         checking in; the caller measures that in real time. Returns alerts
         opened during this tick."""
         opened = []
+        if self.ticked and now < self.ticked:
+            self.set_back(self.ticked - now)
+        self.ticked = now
         cold = (conditions.get("temp_c") is not None and conditions["temp_c"] <= COLD_C
                 and conditions.get("level") in STRESSED)
         if cold and (not self.wave_active or now - self.wave_last >= WAVE_REPEAT):
