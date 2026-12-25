@@ -13,6 +13,7 @@ RECENT_OK = timedelta(hours=1)          # an OK this recent counts as already ch
 NO_MOTION = timedelta(hours=6)
 COLD_C = -25.0
 STRESSED = ("alert", "emergency")
+BOX_EVENTS = ("ok", "help", "motion")
 
 def hm(dt):
     """3:05 PM. strftime's %-I does not work on Windows."""
@@ -182,51 +183,57 @@ class Engine:
     def close(self, a, now, by, why):
         a.closed_at, a.closed_by = now, by
         s = self.state[a.resident_id]
-        s.alert_id = None
+        s.alert_id = s.wave_at = None
         s.display, s.text = "ok", ""
         self.log(now, "resolved", f"{self.residents[a.resident_id].name}: {why}.", a.resident_id)
 
     # ---- inputs ----------------------------------------------------------
-    def device_event(self, rid, kind, now, conditions=None, simulated=False):
-        """kind is ok, help or motion. Returns a newly opened alert, if any."""
+    def device_event(self, rid, kind, now, conditions=None, simulated=False, age=timedelta(0)):
+        """kind is ok, help or motion, and `age` is how long the press waited in
+        the box for the network. Returns an alert that needs its message written, if any."""
+        if kind not in BOX_EVENTS:
+            raise ValueError(f"unknown event {kind}")
         r, s = self.residents[rid], self.state[rid]
+        at = now - age
         tag = " (simulated)" if simulated else ""
         a = self.current_alert(rid)
         if kind == "motion":
-            s.last_motion = now
+            s.last_motion = max(at, s.last_motion or at)
             return None
         if kind == "ok":
             self.expire_manual_check(rid, now)
             check = s.manual_check
-            if not simulated and check and check.status == "pending":
+            if not simulated and check and check.status == "pending" and at >= check.requested_at:
                 check.status, check.response_at = "confirmed", now
                 self.log(now, "checkin", f"{r.name}: wellness check confirmed by I'm OK.", rid)
-            s.last_ok, s.wave_at = now, None
-            if not a or a.rule != "help":
-                s.display, s.text = "ok", ""
-            if a and a.rule != "help":
+            s.last_ok = max(at, s.last_ok or at)
+            asked_at = a.opened_at if a else s.wave_at
+            if a and a.rule == "help":
+                self.log(now, "ok", f"{r.name} pressed I'm OK{tag}.", rid)
+            elif asked_at and at < asked_at:
+                self.log(now, "ok", f"{r.name}'s I'm OK from {hm(at)} arrived late, so it doesn't answer what was asked after it.", rid)
+            elif a:
                 self.close(a, now, rid, f"pressed I'm OK{tag}")
             else:
-                self.log(now, "ok", f"{r.name} pressed I'm OK{tag}.", rid)
+                s.wave_at, s.display, s.text = None, "ok", ""
+                self.log(at, "ok", f"{r.name} pressed I'm OK{tag}.", rid)
             return None
-        if kind == "help":
-            s.display, s.text = "help", "Help is being called"
-            s.buzz += 1
-            s.buzz_pattern = "default"
-            facts = self.facts(rid, now, conditions)
-            if a:                       # upgrade whatever was open to a help alert
-                s.last_help_id = a.id
-                if a.rule != "help":    # pressing again must not restart the five minutes
-                    a.step_at, a.messages = now, {}
-                    a.ack_by = a.eta = None     # a yes or a no to a missed check-in doesn't answer this
-                    a.declined, a.nobody = set(), False
-                a.rule, a.reason, a.facts = "help", REASONS["help"], facts
-                self.log(now, "alert", f"{r.name} pressed HELP{tag}.", rid)
-                return a
+        s.buzz += 1
+        s.buzz_pattern = "default"
+        if a and a.rule == "help":      # pressing again must not restart the five minutes
+            self.log(now, "alert", f"{r.name} pressed HELP again{tag}.", rid)
+            return None
+        s.display, s.text = "help", "Help is being called"
+        facts = self.facts(rid, at, conditions)
+        if a:                           # upgrade whatever was open; a yes or a no to a missed check-in doesn't answer this
+            a.rule, a.reason, a.facts = "help", REASONS["help"], facts
+            a.step_at, a.messages = now, {}
+            a.ack_by, a.eta, a.declined, a.nobody = None, None, set(), False
+            self.log(now, "alert", f"{r.name} pressed HELP{tag}.", rid)
+        else:
             a = self.open_alert(rid, "help", now, facts)
-            s.last_help_id = a.id
-            return a
-        raise ValueError(f"unknown event {kind}")
+        s.last_help_id = a.id
+        return a
 
     def volunteer_action(self, vid, alert_id, action, now, eta_min=None):
         a = self.alerts.get(alert_id)
