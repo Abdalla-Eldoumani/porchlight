@@ -28,7 +28,7 @@ PLACE = {r["id"]: (r.get("lat"), r.get("lon")) for r in PEOPLE["residents"]}
 REPLAY_START = datetime(2024, 1, 13, 15, 15, tzinfo=grid.TZ)   # 15 minutes before the AESO's alert
 DEFAULT_SPEED = 30
 REMEMBER = timedelta(days=7)    # how far back a restarted server looks for calls that are still open
-SETUP_CODE = secrets.token_hex(3).upper()   # printed in the server window; needed to change keys remotely
+SETUP_CODE = secrets.token_hex(8).upper()   # printed in the server window; needed to change keys remotely
 last_poll = {}   # resident -> real time.monotonic() of the box's last poll
 
 
@@ -73,27 +73,35 @@ def token_for(vid):
     return next(v["token"] for v in PEOPLE["volunteers"] if v["id"] == vid)
 
 
-def volunteer_for(token):
+def same(a, b):
+    return hmac.compare_digest(a.encode(), b.encode())
+
+
+def volunteer_for(token, request):
     for v in PEOPLE["volunteers"]:
-        if hmac.compare_digest(token_for(v["id"]), token):
+        if same(token_for(v["id"]), token):
+            if not settings.get("PORCHLIGHT_LINK_SECRET") and not auth.trusted(request):
+                raise HTTPException(403, "This is a demo link, and those are in the public code. "
+                                         "Set a volunteer link secret on the Keys page to get private ones")
             return v
     raise HTTPException(404, "Unknown volunteer link")
 
 
-def device(x_device_key: str = Header(default="")):
+async def device(request: Request, x_device_key: str = Header(default="")):
     key = settings.get("PORCHLIGHT_DEVICE_KEY")
-    if key and not hmac.compare_digest(x_device_key, key):
+    if not (same(x_device_key, key) if key else auth.trusted(request)):
         raise HTTPException(401, "Bad device key")
 
 
-def setup_access(request: Request, x_setup_code: str = Header(default="")):
+def may_set_up(request, code):
     """Keys can be changed from the computer running the server, or from
     anywhere with the code printed in its window."""
-    if request.client and request.client.host in ("127.0.0.1", "::1"):
-        return True
-    if hmac.compare_digest(x_setup_code.strip().upper(), SETUP_CODE):
-        return True
-    raise HTTPException(403, "Enter the setup code shown in the server window")
+    return auth.on_this_computer(request) or same(code.strip().upper(), SETUP_CODE)
+
+
+async def setup_access(request: Request, x_setup_code: str = Header(default="")):
+    if not may_set_up(request, x_setup_code):
+        raise HTTPException(403, "Enter the setup code shown in the server window")
 
 
 def conditions(now):
@@ -300,7 +308,7 @@ async def request_checkin(rid: str, who: str = Depends(auth.coordinator)):
 
 @app.get("/api/config")
 async def config():
-    return {"auth0": auth.public_config(), "store": store.kind, "store_error": store_error,
+    return {"auth0": auth.public_config(), "store": store.kind,
             "gemini": bool(settings.get("GEMINI_API_KEY")), "aeso_key": bool(settings.get("AESO_API_KEY"))}
 
 
@@ -430,16 +438,20 @@ LABELS = {
     "GEMINI_API_KEY": "Gemini API key", "GEMINI_MODEL": "Gemini model (optional)",
     "AESO_API_KEY": "AESO API key", "DATABASE_URL": "Tiger Data connection string",
     "AUTH0_DOMAIN": "Auth0 domain", "AUTH0_CLIENT_ID": "Auth0 client ID", "AUTH0_AUDIENCE": "Auth0 API audience",
+    "PORCHLIGHT_COORDINATORS": "Caregivers' Auth0 user ids",
     "PORCHLIGHT_DEVICE_KEY": "Box key", "PORCHLIGHT_LINK_SECRET": "Volunteer link secret",
 }
 
 
 @app.get("/api/setup")
-async def setup_state(request: Request):
-    local = bool(request.client and request.client.host in ("127.0.0.1", "::1"))
-    return {"local": local, "can_remember": settings.can_remember(), "store": store.kind,
-            "store_error": store_error,
-            "fields": setup_fields()}
+async def setup_state(request: Request, x_setup_code: str = Header(default="")):
+    allowed = may_set_up(request, x_setup_code)
+    fields = setup_fields()
+    if not allowed:         # which keys are set, and nothing of what's in them
+        for f in fields.values():
+            f["shown"] = "set" if f["set"] else None
+    return {"local": auth.on_this_computer(request), "can_remember": settings.can_remember(), "store": store.kind,
+            "store_error": store_error if allowed else None, "fields": fields}
 
 
 def setup_fields():
@@ -533,8 +545,8 @@ async def setup_test(service: str, values: dict = Body(default={}, embed=True)):
 
 # ---- volunteer API (secret link, no account) ----------------------------------------
 @app.get("/api/v/{token}")
-async def volunteer_home(token: str):
-    v = volunteer_for(token)
+async def volunteer_home(token: str, request: Request):
+    v = volunteer_for(token, request)
     tasks = []
     for a in engine.alerts.values():
         if a.closed_at or v["id"] not in ([a.ack_by] if a.ack_by else a.asked):
@@ -550,9 +562,9 @@ async def volunteer_home(token: str):
 
 
 @app.post("/api/v/{token}/alerts/{alert_id}")
-async def volunteer_act(token: str, alert_id: int, action: Annotated[str, Body(embed=True)],
+async def volunteer_act(token: str, alert_id: int, request: Request, action: Annotated[str, Body(embed=True)],
                         eta_min: Annotated[int, Body(embed=True, ge=1, le=60)] = 20):
-    v = volunteer_for(token)
+    v = volunteer_for(token, request)
     if action not in ("going", "cant", "resolved"):
         raise HTTPException(400)
     now = clock.now()
