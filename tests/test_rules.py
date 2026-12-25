@@ -39,6 +39,17 @@ def test_pressing_help_again_does_not_hold_up_the_next_person():
     assert a.responder == "coordinator"     # the same as when it's pressed once
 
 
+def test_help_is_asked_again_when_someone_was_only_coming_for_a_missed_checkin():
+    e = engine()
+    e.state["m"].last_ok = None
+    [a] = e.tick(T0, MILD)
+    e.volunteer_action("priya", a.id, "going", T0 + timedelta(minutes=1), 30)
+    e.device_event("m", "help", T0 + timedelta(minutes=2), MILD)
+    assert a.rule == "help" and a.ack_by is None and a.responder == "priya"
+    e.tick(T0 + timedelta(minutes=7), MILD)
+    assert a.responder == "sam"
+
+
 def test_ok_closes_a_missed_checkin_but_not_a_help_call():
     e = engine()
     e.state["m"].last_ok = None
