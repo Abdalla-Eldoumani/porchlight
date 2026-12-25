@@ -33,17 +33,17 @@ class Disk(MemoryStore):
 
 @pytest.fixture
 def boot(api, monkeypatch):
-    """Start the live server again with nothing in memory. True if the database was there."""
+    """Start the server again with nothing in memory. True if the database was there."""
     module, _, values = api
     values["DATABASE_URL"] = "disk"
     monkeypatch.setattr(module, "PgStore", Disk)
     monkeypatch.setattr(Disk, "kept", [])
     monkeypatch.setattr(Disk, "up", True)
 
-    def start():
+    def start(live=True):
         module.engine = Engine([Resident.from_json(r) for r in module.PEOPLE["residents"]], module.PEOPLE["volunteers"])
         module.store = MemoryStore()
-        module.clock.live()
+        module.clock.live() if live else module.start_replay(30)
         return asyncio.run(module.connect_store())
     return start
 
@@ -56,6 +56,19 @@ def test_a_restarted_server_still_has_the_open_call(api, boot):
     assert boot()
     after = person(client, "margaret")["alert"]
     assert [after[k] for k in ("id", "rule", "opened_at", "asking")] == [before[k] for k in ("id", "rule", "opened_at", "asking")]
+
+
+def test_a_real_call_for_help_comes_before_the_replay(api, boot):
+    _, client, _ = api
+    boot()
+    press(client, "help")
+    boot(live=False)
+    assert client.get("/api/state").json()["mode"] == "live"
+    call = person(client, "margaret")["alert"]
+    assert call["rule"] == "help"
+    client.post(f"/api/alerts/{call['id']}/resolved")
+    boot(live=False)
+    assert client.get("/api/state").json()["mode"] == "replay"
 
 
 def test_a_server_that_starts_before_its_database_picks_the_calls_up_later(api, boot):
