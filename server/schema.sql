@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS alert_log (
   detail       text
 );
 
+-- How long a press waited in the box for the network, and how long a neighbour said they'd be.
+ALTER TABLE device_events ADD COLUMN IF NOT EXISTS minutes double precision;
+ALTER TABLE alert_log ADD COLUMN IF NOT EXISTS minutes double precision;
+
 CREATE TABLE IF NOT EXISTS access_log (
   time   timestamptz NOT NULL DEFAULT now(),
   who    text        NOT NULL,
