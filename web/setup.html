@@ -26,6 +26,7 @@
             border-radius: 8px; padding: 0.6rem 0.75rem; font: inherit; font-family: ui-monospace, Consolas, monospace; font-size: 0.9rem; }
     input::placeholder { color: var(--faint); }
     .now { font-size: 0.8rem; color: var(--muted); margin-top: 0.3rem; }
+    code { overflow-wrap: anywhere; }
     .steps { font-size: 0.88rem; color: var(--muted); margin: 0.6rem 0 0; padding-left: 1.2rem; }
     .result { margin-top: 0.7rem; font-weight: 700; font-size: 0.92rem; }
     .result.ok { color: var(--mint); } .result.ok::before { content: "✓ "; }
@@ -107,7 +108,7 @@
       <div class="now" data-now="PORCHLIGHT_LINK_SECRET"></div>
       <p class="steps" style="padding-left:0">With a box key set, the on-screen box page needs <code>?key=…</code> in its address. The demo screen keeps working without it.</p>
       <h3 style="margin:1.2rem 0 0.4rem">Connect the box</h3>
-      <p class="why">In Arduino App Lab, put this in <code>device_config.json</code> beside <code>main.py</code>, then press Run. Put the laptop and the box on the same phone hotspot: campus Wi-Fi blocks devices from reaching each other. Start the server with <code>--host 0.0.0.0</code>.</p>
+      <p class="why">Make a box key above and save it first, because without one the server only listens to this computer. In Arduino App Lab, put this in <code>device_config.json</code> beside <code>main.py</code>, then press Run. Put the laptop and the box on the same phone hotspot: campus Wi-Fi blocks devices from reaching each other. Start the server with <code>--host 0.0.0.0</code>.</p>
       <pre id="boxcfg" style="background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:0.8rem;overflow:auto;font:0.85rem var(--mono)">Loading…</pre>
       <div class="row"><button class="btn" id="copycfg">Copy</button><span id="boxseen" class="small" role="status"></span></div>
     </section>
