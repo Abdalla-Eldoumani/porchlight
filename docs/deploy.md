@@ -4,7 +4,7 @@ With nothing set, the server plays the 2024 replay, keeps it in memory, and open
 
 ## Before anybody relies on it
 
-- `PORCHLIGHT_LIVE=1` starts it on live weather and grid data. Without it, a restart goes back to January 2024.
+- `PORCHLIGHT_LIVE=1` starts it on live weather and grid data. Without it, a restart goes back to January 2024, unless a real Help call was still open.
 - `DATABASE_URL` points at Postgres or Tiger Data (TimescaleDB). Every press and answer is stored there, and a restarted server reads them back to pick up the calls that were still open.
 - The three `AUTH0_` values let caregivers sign in, and `PORCHLIGHT_COORDINATORS` is the list of who's allowed. Someone who signs in and isn't on it sees their user id, so you can add it.
 - `PORCHLIGHT_DEVICE_KEY` is the key the boxes send.
