@@ -147,28 +147,34 @@ class Engine:
         self.reset()
         self._ids = itertools.count(next((r["alert_id"] for r in rows if r["what"] == "opened"), 1))
         for r in rows:
-            now, rid, what, who = r["time"], r["resident_id"], r["what"], r["who"]
-            self.ticked = now
-            if what == "clock set back":
-                self.set_back(timedelta(minutes=r["minutes"]), now)
-            if rid not in self.residents:
-                continue
-            a = self.current_alert(rid)
-            if what in BOX_EVENTS:
-                self.device_event(rid, what, now, simulated=r["simulated"], age=timedelta(minutes=r["minutes"] or 0))
-            elif what == "asked":
-                self.wave_active, self.wave_last = True, now
-                if not a:
-                    self.ask(rid, now)
-            elif what == "check-in":
-                self.request_checkin(rid, now, who, timedelta(minutes=r["minutes"]))
-            elif what == "opened" and not a and who in REASONS:
-                self.open_alert(rid, who, now, self.facts(rid, now, None))
-            elif what == "moved on" and a:
-                self.move_on(a, now)
-            elif what in ANSWERS and a:
-                self.volunteer_action(who if who in self.volunteers else "coordinator", a.id, what, now, r["minutes"])
+            try:
+                self.again(r)
+            except Exception:       # one row it can't read must not cost the calls after it
+                self.log(r["time"], "alert", "Something stored couldn't be read back after a restart, so check on everyone.")
         self.unsaved = []
+
+    def again(self, r):
+        now, rid, what, who, minutes = r["time"], r["resident_id"], r["what"], r["who"], r["minutes"] or 0
+        self.ticked = now
+        if what == "clock set back":
+            self.set_back(timedelta(minutes=minutes), now)
+        if rid not in self.residents:
+            return
+        a = self.current_alert(rid)
+        if what in BOX_EVENTS:
+            self.device_event(rid, what, now, simulated=r["simulated"], age=timedelta(minutes=minutes))
+        elif what == "asked":
+            self.wave_active, self.wave_last = True, now
+            if not a:
+                self.ask(rid, now)
+        elif what == "check-in":
+            self.request_checkin(rid, now, who, timedelta(minutes=minutes))
+        elif what == "opened" and not a and who in REASONS:
+            self.open_alert(rid, who, now, self.facts(rid, now, None))
+        elif what == "moved on" and a:
+            self.move_on(a, now)
+        elif what in ANSWERS and a:
+            self.volunteer_action(who if who in self.volunteers else "coordinator", a.id, what, now, minutes)
 
     def name(self, who):
         if who == "coordinator":
