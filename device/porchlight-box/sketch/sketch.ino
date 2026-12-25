@@ -130,7 +130,7 @@ void help_state(int command) {
 }
 
 int read_inputs() {
-  int v = pending;
+  int v = pending | (helpPending ? 2 : 0);   // help is repeated until the server has it
   pending = 0;
   return v;
 }
