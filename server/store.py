@@ -125,15 +125,15 @@ class PgStore:
         self._write("INSERT INTO access_log (who, what) VALUES (%s, %s)", (who, what))
 
     async def since(self, start):
-        """The rows add() stored, oldest first. Of the movements only the newest matters."""
+        """The rows add() stored, in order. Of the movements only the newest matters."""
         return await self._rows(
-            "SELECT time, resident_id, kind AS what, NULL AS who, minutes, NULL::integer AS alert_id, simulated "
+            "SELECT time, resident_id, kind AS what, NULL AS who, minutes, 0 AS alert_id, simulated, seq "
             "FROM device_events WHERE time >= %(start)s AND kind <> 'motion' "
-            "UNION ALL SELECT max(time), resident_id, 'motion', NULL, 0, NULL, false "
+            "UNION ALL SELECT max(time), resident_id, 'motion', NULL, 0, 0, false, max(seq) "
             "FROM device_events WHERE time >= %(start)s AND kind = 'motion' GROUP BY resident_id "
-            "UNION ALL SELECT time, resident_id, action, detail, minutes, alert_id, false "
+            "UNION ALL SELECT time, resident_id, action, detail, minutes, alert_id, false, seq "
             "FROM alert_log WHERE time >= %(start)s "
-            "ORDER BY time, alert_id NULLS FIRST", {"start": start})
+            "ORDER BY seq NULLS FIRST, time", {"start": start})
 
     async def recent_events(self, rid, limit):
         return await self._rows("SELECT time - make_interval(secs => coalesce(minutes, 0) * 60) AS time, kind, simulated "
