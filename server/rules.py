@@ -62,6 +62,7 @@ class Alert:
     ack_by: str = None
     eta: datetime = None
     declined: set = field(default_factory=set)     # neighbours who said they can't go
+    nobody: bool = False         # everyone on the list has been asked and nobody is going
     closed_at: datetime = None
     closed_by: str = None
     messages: dict = field(default_factory=dict)   # language -> text for volunteers
@@ -217,7 +218,7 @@ class Engine:
                 if a.rule != "help":    # pressing again must not restart the five minutes
                     a.step_at, a.messages = now, {}
                     a.ack_by = a.eta = None     # a yes or a no to a missed check-in doesn't answer this
-                    a.declined = set()
+                    a.declined, a.nobody = set(), False
                 a.rule, a.reason, a.facts = "help", REASONS["help"], facts
                 self.log(now, "alert", f"{r.name} pressed HELP{tag}.", rid)
                 return a
@@ -236,6 +237,7 @@ class Engine:
         if action == "going":
             a.ack_by, a.eta = vid, now + timedelta(minutes=int(eta_min or 20))
             a.declined.discard(vid)
+            a.nobody = False
             s.display = "visitor"
             s.text = f"{self.name(vid)} is coming, about {hm(a.eta)}"
             s.buzz += 1
@@ -270,9 +272,13 @@ class Engine:
         self.escalate(a, now)
 
     def escalate(self, a, now):
+        name = self.residents[a.resident_id].name
         if a.step < len(a.chain) - 1:
             a.step, a.step_at = a.step + 1, now
-            self.log(now, "escalated", f"{self.residents[a.resident_id].name}: now asking {self.name(a.responder)}.", a.resident_id)
+            self.log(now, "escalated", f"{name}: now asking {self.name(a.responder)}.", a.resident_id)
+        elif not a.nobody:
+            a.nobody = True
+            self.log(now, "alert", f"Everyone on {name}'s list has been asked and nobody is going.", a.resident_id)
 
     def facts(self, rid, now, conditions):
         r, s = self.residents[rid], self.state[rid]
@@ -307,7 +313,7 @@ class Engine:
                     self.device_event(rid, "ok", now, simulated=True)
                     continue
             if a:
-                if now >= a.due:
+                if now >= a.due and not a.nobody:
                     self.move_on(a, now)
                 continue
             if rid in quiet and not s.offline_alerted:
