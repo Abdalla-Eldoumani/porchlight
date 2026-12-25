@@ -9,7 +9,7 @@ from server.store import MemoryStore
 
 @pytest.fixture
 def api(monkeypatch):
-    """The server in a paused replay with nothing stored, a client for it, and its settings."""
+    """The server in a paused replay with nothing stored, a client on the same computer, and its settings."""
     module = importlib.import_module("server.app")
     monkeypatch.setattr(module, "engine", Engine([Resident.from_json(r) for r in module.PEOPLE["residents"]], module.PEOPLE["volunteers"]))
     monkeypatch.setattr(module, "clock", module.Clock())
@@ -20,6 +20,6 @@ def api(monkeypatch):
     monkeypatch.setattr(module.settings, "get", lambda name, default=None: values.get(name, default))
     module.start_replay(0)
     # No lifespan: isolated tests use the replay/memory store, without keyring or live feeds.
-    client = TestClient(module.app)
+    client = TestClient(module.app, client=("127.0.0.1", 50000))
     yield module, client, values
     client.close()
