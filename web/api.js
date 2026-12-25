@@ -25,7 +25,11 @@ async function api(path, body) {
   const headers = { "Content-Type": "application/json" };
   if (auth0Client) headers.Authorization = "Bearer " + (await auth0Client.getTokenSilently());
   const res = await fetch(path, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
-  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    let why = await res.text();
+    try { why = JSON.parse(why).detail || why; } catch { /* not every error is JSON */ }
+    throw new Error(`${res.status} ${why}`);
+  }
   return res.json();
 }
 
