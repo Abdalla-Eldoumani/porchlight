@@ -16,7 +16,7 @@ The motor is a 3-pin vibration module, with VCC to 5V, GND to GND and IN to D5. 
 
 ## When the Wi-Fi is down
 
-A Help press turns the light red straight away, and the box keeps sending it until the server says it has it. It goes out before anything else that's waiting. A small file next to `main.py` remembers it through a power cut.
+A Help press turns the light red straight away, and the box keeps sending it until the server says it has it. It goes out before anything else that's waiting. A small file next to `main.py` remembers it through a power cut. It also remembers a call that's still open, because a blackout can take out the box and the server together, and then the box is the one that tells the server.
 
 Every press is sent with how long ago it happened. An I'm OK from 3:15 that arrives at 4:05 counts for 3:15, so it can't close an alert that opened at 4:00.
 
