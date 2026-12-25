@@ -61,6 +61,7 @@ class Alert:
     step_at: datetime = None
     ack_by: str = None
     eta: datetime = None
+    declined: set = field(default_factory=set)     # neighbours who said they can't go
     closed_at: datetime = None
     closed_by: str = None
     messages: dict = field(default_factory=dict)   # language -> text for volunteers
@@ -68,6 +69,11 @@ class Alert:
     @property
     def responder(self):
         return self.chain[self.step]
+
+    @property
+    def asked(self):
+        """Everyone who can still say yes. The first person keeps the request when the next one gets it too."""
+        return [v for v in self.chain[:self.step + 1] if v not in self.declined]
 
     @property
     def due(self):
@@ -210,7 +216,8 @@ class Engine:
                 s.last_help_id = a.id
                 if a.rule != "help":    # pressing again must not restart the five minutes
                     a.step_at, a.messages = now, {}
-                    a.ack_by = a.eta = None     # a yes to a missed check-in isn't a yes to this
+                    a.ack_by = a.eta = None     # a yes or a no to a missed check-in doesn't answer this
+                    a.declined = set()
                 a.rule, a.reason, a.facts = "help", REASONS["help"], facts
                 self.log(now, "alert", f"{r.name} pressed HELP{tag}.", rid)
                 return a
@@ -221,23 +228,27 @@ class Engine:
 
     def volunteer_action(self, vid, alert_id, action, now, eta_min=None):
         a = self.alerts.get(alert_id)
-        if not a or a.closed_at:
+        if not a or a.closed_at or vid not in a.asked + ["coordinator"]:
             return False
-        if vid != "coordinator" and vid not in (a.responder, a.ack_by):
-            return False
+        if action == "going" and a.ack_by not in (None, vid):
+            return False                # somebody else said yes first
         r, s = self.residents[a.resident_id], self.state[a.resident_id]
         if action == "going":
             a.ack_by, a.eta = vid, now + timedelta(minutes=int(eta_min or 20))
+            a.declined.discard(vid)
             s.display = "visitor"
             s.text = f"{self.name(vid)} is coming, about {hm(a.eta)}"
             s.buzz += 1
             s.buzz_pattern = "acknowledged"
             self.log(now, "going", f"{self.name(vid)} is going to {r.name}, there by {hm(a.eta)}.", r.id)
         elif action == "cant":
-            if a.ack_by == vid:
+            if a.ack_by and vid in (a.ack_by, "coordinator"):
                 self.let_go(a)
-            self.log(now, "cant", f"{self.name(vid)} can't go to {r.name}.", r.id)
-            self.escalate(a, now)
+            if vid in a.asked:
+                self.log(now, "cant", f"{self.name(vid)} can't go to {r.name}.", r.id)
+                a.declined.add(vid)
+            if not a.ack_by and (vid == "coordinator" or a.responder in a.declined):
+                self.escalate(a, now)
         elif action == "resolved":
             self.close(a, now, vid, f"{self.name(vid)} checked in, all good")
         else:
