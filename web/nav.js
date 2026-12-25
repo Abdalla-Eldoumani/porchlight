@@ -47,6 +47,19 @@ async function renderNav() {
     <div class="right">${readingButtons()}</div>`;
 }
 
+// When everyone on someone's list has been asked and nobody is going, the page says so at the top.
+// `button` makes something to press for each person, on pages where the reader can answer.
+function drawNobody(residents, button) {
+  const bar = document.getElementById("nobody"), left = residents.filter(r => r.alert && r.alert.nobody);
+  const key = JSON.stringify(left.map(r => [r.alert.id, r.alert.rule]));
+  if (bar.dataset.key === key) return;          // unchanged, so a screen reader isn't told again
+  bar.dataset.key = key;
+  bar.className = left.length ? "loud" : "";
+  bar.replaceChildren(...left.map(r => el("div", {},
+    el("b", {}, `${r.name} ${r.alert.rule === "help" ? "pressed Help" : "needs a visit"} and nobody is going.`), button ? button(r) : null)),
+    left.length ? el("p", {}, "Everyone on the list has been asked. Go over, phone someone, or call 911.") : "");
+}
+
 // Which services are switched on, for the footer line on pages that show it.
 function serviceChips(c) {
   const chip = (on, label, title) => `<a class="chip ${on ? "on" : ""}" href="setup.html" title="${title}">${label}</a>`;
