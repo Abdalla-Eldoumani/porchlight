@@ -33,7 +33,7 @@ async function askCheckin(rid) {
 // ---- the phone ------------------------------------------------------------------
 function tasksFor(vid) {
   const v = links.find(l => l.id === vid);
-  return S.residents.filter(r => r.alert && (r.alert.asking_id === vid && !r.alert.going || r.alert.going === v.name)).length;
+  return S.residents.filter(r => r.alert && (r.alert.going ? r.alert.going === v.name : r.alert.asked.includes(vid))).length;
 }
 function drawWho() {
   $("who").replaceChildren(...links.map(l => {
@@ -63,7 +63,7 @@ async function drawPhone() {
   if (!res.ok) return;
   const data = await res.json();
   data.tasks.sort((a, b) => (b.rule === "help") - (a.rule === "help"));   // a Help press always comes first
-  const key = picked + data.tasks.map(t => `${t.id}:${t.mine}:${t.message ? 1 : 0}`).join(",");
+  const key = picked + data.tasks.map(t => [t.id, t.rule, t.mine, t.step, t.nobody, !!t.message]).join(";");
   if (key === lastTaskKey) return;                     // don't redraw under a thumb
   if (data.tasks.length > lastTaskCount && lastTaskKey.startsWith(picked)) shake($("phone"));
   lastTaskKey = key; lastTaskCount = data.tasks.length;
@@ -80,7 +80,8 @@ function task(v, t) {
   const card = el("article", { class: `task ${t.rule === "help" ? "help" : ""}` },
     el("div", { class: `status ${t.rule === "help" ? "help" : "alert"} small` }, t.reason),
     el("h3", {}, t.name, " ", el("span", { class: "small muted" }, t.community)),
-    t.message ? el("p", { dir: "auto" }, t.message) : el("p", { class: "muted small" }, "Writing the message…"));
+    t.message ? el("p", { dir: "auto" }, t.message) : el("p", { class: "muted small" }, "Writing the message…"),
+    askedToo(t, v.id));
   if (t.mine) {
     card.append(el("p", {}, "You'll be there by ", el("b", {}, t.eta), "."), el("p", { class: "address" }, t.address),
       el("button", { class: "btn primary big", onclick: () => act("resolved") }, "I'm with them, all good"));
@@ -92,6 +93,12 @@ function task(v, t) {
       el("button", { class: "btn big", onclick: () => act("cant") }, "I can't, ask the next person"));
   }
   return card;
+}
+
+// Someone asked earlier still has the request, so tell them where it's got to.
+function askedToo(t, vid) {
+  if (t.nobody) return el("p", { class: "urgent" }, "Everyone on the list has been asked and nobody is going yet.");
+  return t.mine || t.asking_id === vid ? null : el("p", { class: "muted" }, `It's still open. ${t.asking[0].toUpperCase() + t.asking.slice(1)} has been asked too.`);
 }
 
 // ---- the story: which step, and one plain sentence ---------------------------------
@@ -108,10 +115,12 @@ function story() {
   if (open.length) {
     step = 3;
     const r = focus(), who = r.alert.asking;
-    if (help) text = `Margaret pressed Help. ${who === "the coordinator" ? "Nobody else answered, so the coordinator" : who} is being asked right now. The replay has slowed to real time.`;
-    else if (r.alert.asking_id === "coordinator") text = `Nobody answered for ${r.name}, so it reached the coordinator's screen.`;
-    else text = `${r.name} hasn't answered. ${who}'s phone is buzzing${r.alert.step ? ", because the first person didn't answer" : ""}.`;
-    hint = r.alert.asking_id === "coordinator" ? "Open Coordinator in the top bar to see it" : `Answer on ${who}'s phone  →`;
+    const last = r.alert.asking_id === "coordinator";
+    if (r.alert.nobody) text = `Everyone on ${r.name}'s list has been asked and nobody is going. The page says so in red until someone does.`;
+    else if (help) text = `${r.name} pressed Help. ${last ? "Nobody else answered, so the coordinator" : who} is being asked right now, in real time.`;
+    else if (last) text = `Nobody answered for ${r.name}, so it reached the coordinator's screen.`;
+    else text = `${r.name} hasn't answered${r.alert.step ? ", and neither has the first neighbour" : ""}, so it's asking ${who}.`;
+    hint = last ? "Open Caregivers in the top bar to answer" : `Answer on ${who}'s phone  →`;
   } else if (coming.length) {
     step = 4;
     const r = coming[0];
@@ -135,8 +144,8 @@ function story() {
   }
   if (!open.length && S.mode === "replay" && S.speed === 1) hint = "The replay is at 1× since the help call. Press 30× to speed the day back up";
   $("steps").querySelectorAll("li").forEach((li, i) => li.className = i < step ? "done" : i === step ? "now" : "");
-  $("narration").textContent = text;
-  $("hint").textContent = hint;
+  if ($("narration").textContent !== text) $("narration").textContent = text;     // a screen reader reads every change
+  if ($("hint").textContent !== hint) $("hint").textContent = hint;
   $("press-ok").classList.toggle("nudge", me.status === "asked");
 }
 
@@ -166,7 +175,7 @@ async function drawChart(day) {
   svg.innerHTML = parts.join("");
   chart = { x, hourOf, L, events: g.events };
   $("chartnote").innerHTML = g.rows.length
-    ? `<span style="color:var(--amber)">━</span> demand  <span style="color:var(--sky)">━</span> pool price · sources: AESO pool price report, Market Surveillance Administrator, Environment Canada · stored in ${g.store}`
+    ? `<span style="color:var(--amber)">━</span> demand  <span style="color:var(--sky)">━</span> pool price. From the AESO pool price report, the Market Surveillance Administrator and Environment Canada, kept in ${g.store}.`
     : "No readings stored for this day yet.";
 }
 function moveChart(now) {
@@ -204,6 +213,7 @@ async function refresh() {
   $("online").textContent = me.box_online ? "This mirrors the box by the door. Press its button once for I'm OK, twice for Help."
     : "No real box connected, so you can press for Margaret here.";
   city.update(S.residents);
+  drawNobody(S.residents);
   const ok = S.residents.filter(r => r.status === "ok").length;
   $("answered").textContent = `${ok} of ${S.residents.length} OK`;
   story();
@@ -222,8 +232,8 @@ async function skip() {
   try { await api("/api/skip", {}); } catch { /* live mode: nothing to skip */ }
   refresh();
 }
-function closeIntro() { $("intro").hidden = true; try { sessionStorage.setItem("porchlight-intro", "1"); } catch {} }
-async function begin() { closeIntro(); await restart(); }
+$("intro").addEventListener("close", () => { try { sessionStorage.setItem("porchlight-intro", "1"); } catch {} });
+async function begin() { $("intro").close(); await restart(); }
 
 document.querySelectorAll("#speeds button").forEach(b => b.addEventListener("click", () => setSpeed(Number(b.dataset.speed))));
 
@@ -240,7 +250,7 @@ function showError(text, action) {
   if (!signedIn) return showError("Sign in as a caregiver to run the demo.", el("button", { class: "btn primary", onclick: signIn }, "Sign in"));
   let seen = false;
   try { seen = sessionStorage.getItem("porchlight-intro") === "1"; } catch {}
-  $("intro").hidden = seen;
+  if (!seen) $("intro").showModal();
   city = makeMap("map", { onAsk: askCheckin });
   try { links = await api("/api/volunteer-links"); }
   catch (e) { return showError("The server turned the request down: " + e.message, el("button", { class: "btn", onclick: signOut }, "Sign out")); }
