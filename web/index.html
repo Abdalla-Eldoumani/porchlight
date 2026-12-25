@@ -20,7 +20,7 @@
     .when .date { font-size: 0.84rem; color: var(--muted); }
     .when .time { font-weight: 800; font-size: 2.6rem; line-height: 1; letter-spacing: -0.04em; }
     .when .mode { font: 700 0.78rem var(--mono); color: var(--light); }
-    .steps { display: flex; gap: 1.1rem; list-style: none; margin: 0 0 0.35rem; padding: 0; counter-reset: s; font: 0.76rem var(--mono); }
+    .steps { display: flex; gap: 0.3rem 1.1rem; list-style: none; margin: 0 0 0.35rem; padding: 0; counter-reset: s; font: 0.76rem var(--mono); }
     .steps li { counter-increment: s; color: var(--faint); white-space: nowrap; }
     .steps li span::before { content: counter(s) " "; }
     .steps li.done { color: var(--muted); }
@@ -68,6 +68,7 @@
     .eta button { flex: 1; min-height: 2.2rem; padding: 0; }
     .big { width: 100%; margin-top: 0.45rem; }
     .address { color: var(--light); font-weight: 700; }
+    .urgent { color: var(--alert); font-weight: 700; }
     .empty { color: var(--muted); text-align: center; padding: 3.5rem 0.5rem; font-size: 0.92rem; }
     .empty b { display: block; color: var(--text); margin-bottom: 0.3rem; }
 
@@ -84,10 +85,9 @@
     .feedline { margin-top: 0.8rem; }
 
     /* first visit */
-    .intro { position: fixed; inset: 0; background: rgba(5, 6, 9, 0.86); display: grid; place-items: center; z-index: 3000; padding: 1rem; }
-    .intro[hidden] { display: none; }
-    .intro .card { max-width: 38rem; background: var(--surface); border: 1px solid var(--rule-2); border-radius: 12px; padding: 2.2rem; }
-    .intro h1 { font-size: clamp(1.8rem, 3.6vw, 2.4rem); line-height: 1.1; margin: 0.6rem 0 0.9rem; }
+    .intro { max-width: min(38rem, calc(100% - 2rem)); background: var(--surface); color: var(--text); border: 1px solid var(--rule-2); border-radius: 12px; padding: 2.2rem; }
+    .intro::backdrop { background: rgba(5, 6, 9, 0.86); }
+    .intro h1 { font-size: clamp(1.6rem, 3.6vw, 2.2rem); line-height: 1.12; margin: 0.6rem 0 0.9rem; outline: none; text-wrap: balance; }
     .intro dl { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1rem; margin: 1.3rem 0; }
     .intro dt { font-weight: 800; }
     .intro dd { margin: 0; color: var(--muted); }
@@ -96,6 +96,7 @@
     @media (max-width: 1200px) {
       .bar { grid-template-columns: auto minmax(0, 1fr); }
       .transport { grid-column: 1 / -1; }
+      .steps { flex-wrap: wrap; }
       .stage { grid-template-columns: 1fr 1fr; }
       .stage .mapcol { grid-column: 1 / -1; order: -1; }
       .gridband { grid-template-columns: 1fr; }
@@ -103,7 +104,6 @@
     @media (max-width: 720px) {
       .bar { grid-template-columns: 1fr; gap: 1rem; }
       .when { border-right: none; padding-right: 0; }
-      .steps { flex-wrap: wrap; gap: 0.3rem 0.8rem; }
       .stage { grid-template-columns: 1fr; }
       .mapframe { min-height: 440px; }
       .readings { flex-wrap: wrap; right: 0.75rem; }
@@ -112,15 +112,16 @@
 </head>
 <body>
   <nav id="nav"></nav>
-  <div id="banner"></div>
+  <div id="nobody" role="alert"></div>
   <main class="demo" id="main">
-    <header class="bar" aria-live="polite">
+    <h1 class="sr-only">Porchlight demo</h1>
+    <header class="bar">
       <div class="when">
         <span class="date" id="date"></span>
         <span class="time" id="time">–</span>
         <span class="mode" id="mode"></span>
       </div>
-      <div class="story">
+      <div class="story" aria-live="polite">
         <ol class="steps" id="steps">
           <li><span>The grid strains</span></li><li><span>Every box asks</span></li><li><span>People answer</span></li>
           <li><span>Someone doesn't</span></li><li><span>Someone goes</span></li>
@@ -191,23 +192,22 @@
       </div>
     </section>
   </main>
+  <footer class="made">Made by <a href="https://abdallaeldoumani.com">Abdalla Eldoumani</a>. Ibrahim Ahmed built the box. <a href="https://github.com/Abdalla-Eldoumani/porchlight">Source</a></footer>
 
-  <div class="intro" id="intro" hidden>
-    <div class="card" role="dialog" aria-modal="true" aria-labelledby="intro-h">
-      <div class="introbrand"><img src="mark.svg" alt="" width="44" height="44"><div><div class="wordmark big" aria-hidden="true">porchlight</div></div></div>
-      <h1 id="intro-h">Someone always checks on the people who live alone.</h1>
-      <p class="muted">A box by the door, and the nurses, home-care workers, family and neighbours behind it. This plays back a real night: January 13, 2024, when Calgary hit −30 and Alberta's grid nearly ran out.</p>
-      <dl>
-        <dt>Box</dt><dd>Margaret's home in Forest Lawn. Two buttons: I'm OK and Help.</dd>
-        <dt>Map</dt><dd>Calgary. Click a home to see how they are or ask for a check-in.</dd>
-        <dt>Phone</dt><dd>A caregiver's. When someone doesn't answer, it gets asked.</dd>
-      </dl>
-      <div class="actions">
-        <button class="btn primary" onclick="begin()">Play the January 13 night</button>
-        <button class="btn" onclick="closeIntro()">Look around first</button>
-      </div>
+  <dialog class="intro" id="intro" aria-labelledby="intro-h">
+    <div class="introbrand"><img src="mark.svg" alt="" width="44" height="44"><div class="wordmark big" aria-hidden="true">porchlight</div></div>
+    <h1 id="intro-h" tabindex="-1" autofocus>A box by the door that asks your neighbours to check on you.</h1>
+    <p class="muted">It's for people who live alone, and for the nurses, home-care workers, family and neighbours who look in on them. This plays back a real night, January 13, 2024, when it was around −30 in Calgary and Alberta's grid nearly ran out of power. The five people are made up.</p>
+    <dl>
+      <dt>Box</dt><dd>Margaret's home in Forest Lawn. Two buttons: I'm OK and Help.</dd>
+      <dt>Map</dt><dd>Calgary. Click a home to see how they are or ask for a check-in.</dd>
+      <dt>Phone</dt><dd>A page a caregiver has open. When someone doesn't answer, the request shows up here.</dd>
+    </dl>
+    <div class="actions">
+      <button class="btn primary" onclick="begin()">Play the January 13 night</button>
+      <button class="btn" onclick="$('intro').close()">Look around first</button>
     </div>
-  </div>
+  </dialog>
 
   <script src="api.js"></script>
   <script src="nav.js"></script>
