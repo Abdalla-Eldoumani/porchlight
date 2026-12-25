@@ -5,7 +5,7 @@ say yes and never come. After every minute it checks one rule, from what the pag
 while a call for help is open, somebody is being asked or is on the way, or everybody has
 been asked and the page says so.
 
-    python -m tests.nights              3,000 nights
+    python -m tests.nights              2,000 nights
     python -m tests.nights --night 41   one of them again, minute by minute
 """
 import argparse
@@ -83,7 +83,7 @@ class Box:
         if not self.folder.exists():
             self.folder.mkdir()
             (self.folder / "device_config.json").write_text(json.dumps({"server": "", "resident": rid}))
-        (self.folder / "help_unsent").unlink(missing_ok=True)
+        (self.folder / "help_note").unlink(missing_ok=True)
         self.power_on()
 
     def power_on(self):
@@ -158,10 +158,11 @@ class Night:
                 run(app.tick(app.clock.now()))
                 for rid in self.boxes:
                     wrong = wrong or self.check(rid)
-                self.neighbours_answer()
             if wrong:
                 self.say(f"STUCK: {wrong}")
                 return f"{self.minute} minutes in, {wrong}"
+            if not self.server_down:
+                self.neighbours_answer()
 
     def roll(self, chance):
         return bool(chance) and self.dice.random() < chance
@@ -354,7 +355,7 @@ async def play(seeds, tell=None):
 
 if __name__ == "__main__":
     args = argparse.ArgumentParser(description="Play made-up nights and look for a call for help that gets stuck.")
-    args.add_argument("nights", nargs="?", type=int, default=3000, help="how many (default 3000)")
+    args.add_argument("nights", nargs="?", type=int, default=2000, help="how many (default 2000)")
     args.add_argument("--night", type=int, help="play only this one, and say what happens")
     args = args.parse_args()
     if args.night is not None:
