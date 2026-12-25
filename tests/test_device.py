@@ -81,7 +81,12 @@ int main(int argc,char **argv) {
   } else if(scenario=="double") {
     tap(); advance(100); tap();
     assert(read_inputs()==2 && pins[9]==HIGH && pins[8]==LOW);
-    advance(601); assert(read_inputs()==0);
+    help_state(1|4); advance(601); assert(read_inputs()==0);
+  } else if(scenario=="repeat") {
+    help(); advance(601);
+    assert(read_inputs()==2);                 // the first answer may never have reached the Linux side
+    help_state(0); assert(read_inputs()==2);  // and a poll says nothing about this press
+    help_state(1|4); assert(read_inputs()==0);
   } else if(scenario=="bounce") {
     pins[3]=LOW; loop(); advance(4);
     pins[3]=HIGH; loop(); advance(4);
@@ -138,7 +143,7 @@ int main(int argc,char **argv) {
     assert(read_inputs()==1); advance(3000); assert(read_inputs()==0);
   } else if(scenario=="rollover") {
     nowMs=ULONG_MAX-300;
-    tap(); advance(100); tap(); assert(read_inputs()==2);
+    tap(); advance(100); tap(); assert(read_inputs()==2); help_state(1|4);
     advance(6000); assert(read_inputs()==0 && pins[8]==LOW);
   } else { assert(false); }
 }
@@ -152,14 +157,15 @@ int main(int argc,char **argv) {
     return binary
 
 
-@pytest.mark.parametrize("scenario", ["single", "double", "bounce", "motion", "priority", "offline", "patterns", "overlap", "held", "rollover"])
+@pytest.mark.parametrize("scenario", ["single", "double", "repeat", "bounce", "motion", "priority", "offline", "patterns", "overlap", "held", "rollover"])
 def test_actual_sketch_with_simulated_gpio(sketch_binary, scenario):
     result = subprocess.run([str(sketch_binary), scenario], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
 
 @pytest.fixture
-def bridge(monkeypatch):
+def start_bridge(monkeypatch, tmp_path):
+    """Starts the box's Linux program against a fake sketch, in a folder that outlives it."""
     calls = []
     utils = types.ModuleType("arduino.app_utils")
     utils.Bridge = types.SimpleNamespace(call=lambda *args: calls.append(args) or 0)
@@ -167,14 +173,19 @@ def bridge(monkeypatch):
     utils.__all__ = ["Bridge", "App"]
     monkeypatch.setitem(sys.modules, "arduino", types.ModuleType("arduino"))
     monkeypatch.setitem(sys.modules, "arduino.app_utils", utils)
-    read_text = Path.read_text
-    monkeypatch.setattr(Path, "read_text", lambda p, *a, **kw:
-                        json.dumps({"server": "https://example.invalid", "resident": "m", "key": ""})
-                        if p.name == "device_config.json" else read_text(p, *a, **kw))
-    namespace = {"__file__": str(BRIDGE)}
-    exec(compile(BRIDGE.read_text(), str(BRIDGE), "exec"), namespace)
-    monkeypatch.setattr(namespace["time"], "sleep", lambda _: None)
-    return namespace, calls
+    (tmp_path / "device_config.json").write_text(json.dumps({"server": "https://example.invalid", "resident": "m", "key": ""}))
+
+    def start():
+        namespace = {"__file__": str(tmp_path / "main.py")}
+        exec(compile(BRIDGE.read_text(), str(BRIDGE), "exec"), namespace)
+        monkeypatch.setattr(namespace["time"], "sleep", lambda _: None)
+        return namespace, calls
+    return start
+
+
+@pytest.fixture
+def bridge(start_bridge):
+    return start_bridge()
 
 
 def test_bridge_notifies_first_pending_poll_and_reports_receipt(bridge):
@@ -207,7 +218,7 @@ def test_bridge_receipt_waits_for_successful_command_application(bridge):
 
 def test_bridge_retries_help_without_unlocking_local_latch_on_stale_poll(bridge):
     ns, calls = bridge
-    ns["outbox"].append("help")
+    ns["keep"]("help")
     attempts = []
     reachable = False
     def request(method, path, body=None):
@@ -218,17 +229,94 @@ def test_bridge_retries_help_without_unlocking_local_latch_on_stale_poll(bridge)
                 "help_status": "requested" if method == "POST" else "resolved"}
     ns["request"] = request
     ns["loop"]()
-    assert ns["outbox"] == ["help"] and ("help_state", 3) in calls
+    assert list(ns["unsent"]) == ["help"] and ("help_state", 3) in calls
     assert ("help_state", 5) not in calls
     reachable = True
     ns["loop"]()
-    assert ns["outbox"] == [] and ("help_state", 5) in calls
-    assert [body for method, body in attempts if method == "POST"] == [{"kind": "help"}, {"kind": "help"}]
+    assert not ns["unsent"] and ("help_state", 5) in calls
+    assert [body["kind"] for method, body in attempts if method == "POST"] == ["help", "help"]
+
+
+def server(ns, online=True, **box):
+    """Stands in for the network. Returns the presses that got through."""
+    got = []
+
+    def request(method, path, body=None):
+        if not online:
+            raise OSError("no network")
+        if body:
+            got.append(body)
+        return {"display": "idle", "buzz": 0, "help_status": "none", **box}
+    ns["request"] = request
+    return got
+
+
+def test_help_goes_ahead_of_everything_that_waited(bridge, monkeypatch):
+    ns, _ = bridge
+    clock = 1000.0
+    monkeypatch.setattr(ns["time"], "monotonic", lambda: clock)
+    presses = iter([1] + [4] * 400 + [2])       # an OK, thirteen minutes of walking around, then Help
+    ns["Bridge"].call = lambda name, *args: next(presses, 0) if name == "read_inputs" else 0
+    server(ns, online=False)
+    for _ in range(402):
+        ns["loop"]()
+        clock += 2
+    got = server(ns)
+    ns["loop"]()
+    assert [g["kind"] for g in got] == ["help", "ok", "motion"]
+    assert [g["age_s"] for g in got] == [2, 804, 4]     # each counts from its own press
+
+
+def test_a_help_press_survives_a_power_cut(start_bridge):
+    ns, _ = start_bridge()
+    server(ns, online=False)
+    ns["keep"]("help")
+    ns["loop"]()
+    ns, _ = start_bridge()                      # the power comes back, and nothing is in memory
+    got = server(ns, help_status="requested")
+    ns["loop"]()
+    assert [g["kind"] for g in got] == ["help"]
+    ns, _ = start_bridge()                      # and once it's delivered it isn't sent again
+    got = server(ns)
+    ns["loop"]()
+    assert got == []
+
+
+def test_a_server_that_forgot_the_call_is_told_again(bridge):
+    ns, _ = bridge
+    ns["apply"]({"display": "visitor", "buzz": 2, "help_status": "acknowledged", "live": True})
+    got = server(ns, live=True)
+    ns["loop"]()
+    ns["loop"]()
+    assert [g["kind"] for g in got] == ["help"]
+
+
+def test_restarting_the_replay_does_not_bring_back_an_old_help_press(bridge):
+    ns, _ = bridge
+    ns["apply"]({"display": "help", "buzz": 1, "help_status": "requested", "live": False})
+    got = server(ns, live=False)
+    ns["loop"]()
+    ns["loop"]()
+    assert got == []
+
+
+def test_a_sketch_that_does_not_answer_does_not_stop_the_loop(bridge):
+    ns, _ = bridge
+    got = server(ns)
+    ns["keep"]("help")
+
+    def call(name, *args):
+        if name == "read_inputs":
+            raise TimeoutError("no answer")
+        return 0
+    ns["Bridge"].call = call
+    ns["loop"]()
+    assert [g["kind"] for g in got] == ["help"]
 
 
 def test_bridge_keeps_original_event_bits_and_legacy_state_support(bridge):
     ns, calls = bridge
-    assert ns["KINDS"] == [(1, "ok"), (2, "help"), (4, "motion")]
+    assert dict(ns["KINDS"]) == {1: "ok", 2: "help", 4: "motion"}
     ns["apply"]({"display": "idle", "buzz": 0})
     ns["apply"]({"display": "ok", "buzz": 1})
     assert ("buzz", 700) in calls
