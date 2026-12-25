@@ -62,6 +62,13 @@ def test_ok_at_deadline_is_unanswered_even_before_next_tick():
     assert check.status == "unanswered"
 
 
+def test_ok_from_before_the_request_does_not_confirm_it():
+    e = engine()
+    check = e.request_checkin("m", T0, "nurse")
+    e.device_event("m", "ok", T0 + timedelta(minutes=1), age=timedelta(minutes=2))
+    assert check.status == "pending"
+
+
 def test_manual_check_does_not_resolve_help_or_change_its_escalation():
     e = engine()
     help_alert = e.device_event("m", "help", T0, MILD)
