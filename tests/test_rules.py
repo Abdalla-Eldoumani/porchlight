@@ -144,6 +144,27 @@ def test_box_stops_promising_a_visit_when_the_neighbour_backs_out():
     assert e.state["m"].display == "ask" and "Priya" not in e.state["m"].text
 
 
+def test_the_first_person_can_still_say_yes_after_the_next_one_is_asked():
+    e = engine()
+    a = e.device_event("m", "help", T0, MILD)
+    e.tick(T0 + timedelta(minutes=5), MILD)
+    assert a.asked == ["priya", "sam"]
+    assert e.volunteer_action("priya", a.id, "going", T0 + timedelta(minutes=6), 10)
+    assert not e.volunteer_action("sam", a.id, "going", T0 + timedelta(minutes=6), 10)
+    assert a.ack_by == "priya"
+
+
+def test_a_neighbour_who_backs_out_late_leaves_it_with_people_who_have_not_said_no():
+    e = engine()
+    a = e.device_event("m", "help", T0, MILD)
+    e.tick(T0 + timedelta(minutes=5), MILD)
+    e.volunteer_action("priya", a.id, "going", T0 + timedelta(minutes=6), 10)
+    e.volunteer_action("sam", a.id, "cant", T0 + timedelta(minutes=7))      # his page hadn't caught up yet
+    assert a.ack_by == "priya"
+    e.volunteer_action("priya", a.id, "cant", T0 + timedelta(minutes=8))
+    assert a.asked == ["coordinator"]
+
+
 def test_no_motion_for_six_hours_in_the_daytime():
     e = engine(has_motion=True)
     morning = T0.replace(hour=8)
