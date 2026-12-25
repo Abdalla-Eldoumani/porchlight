@@ -4,6 +4,7 @@ from datetime import timedelta
 
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 
 from server.rules import Engine, Resident
 from server.store import MemoryStore, PgStore
@@ -130,6 +131,23 @@ def test_changing_mode_cannot_drop_a_call(api, boot):
     client.post(f"/api/alerts/{call['id']}/resolved")
     values["PORCHLIGHT_LIVE"] = "1"
     assert client.post("/api/mode", json={"mode": "replay"}).status_code == 409
+
+
+def test_a_live_server_misses_a_box_that_never_comes_back(api, monkeypatch):
+    module, _, values = api
+    values["PORCHLIGHT_LIVE"] = "1"
+    module.clock.live()                 # how a new process starts
+
+    async def no_feed(*_):
+        return {}
+
+    monkeypatch.setattr(module.live, "refresh", no_feed)
+    monkeypatch.setattr(module.settings, "load_remembered", lambda: None)
+    with TestClient(module.app, client=("127.0.0.1", 50000)) as client:
+        assert client.get("/api/state").json()["mode"] == "live"
+        module.last_poll["margaret"] -= 20 * 60         # twenty minutes go by and the box hasn't called in once
+        client.portal.call(module.tick, module.clock.now())
+        assert person(client, "margaret")["alert"]["rule"] == "box_offline"
 
 
 def test_help_starts_a_paused_replay(api):
