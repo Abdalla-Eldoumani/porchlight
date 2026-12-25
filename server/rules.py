@@ -157,8 +157,9 @@ class Engine:
             if what in BOX_EVENTS:
                 self.device_event(rid, what, now, simulated=r["simulated"], age=timedelta(minutes=r["minutes"] or 0))
             elif what == "asked":
-                self.ask(rid, now)
                 self.wave_active, self.wave_last = True, now
+                if not a:
+                    self.ask(rid, now)
             elif what == "check-in":
                 self.request_checkin(rid, now, who, timedelta(minutes=r["minutes"]))
             elif what == "opened" and not a and who in REASONS:
