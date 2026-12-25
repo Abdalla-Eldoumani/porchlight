@@ -104,6 +104,17 @@ def test_volunteer_going_tells_the_box_and_only_the_asked_volunteer_can_act():
     assert a.responder == "priya"           # acknowledged alerts don't escalate
 
 
+def test_a_neighbour_who_never_arrives_does_not_hold_the_call():
+    e = engine()
+    a = e.device_event("m", "help", T0, MILD)
+    e.volunteer_action("priya", a.id, "going", T0, 20)
+    e.tick(T0 + timedelta(minutes=34), MILD)
+    assert a.ack_by == "priya"
+    e.tick(T0 + timedelta(minutes=35), MILD)     # 15 minutes past the time she gave
+    assert a.ack_by is None and a.responder == "sam"
+    assert e.state["m"].display == "help"
+
+
 def test_cant_go_moves_to_next_person():
     e = engine()
     a = e.device_event("m", "help", T0, MILD)
