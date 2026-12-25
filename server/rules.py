@@ -148,9 +148,12 @@ class Engine:
         self._ids = itertools.count(next((r["alert_id"] for r in rows if r["what"] == "opened"), 1))
         for r in rows:
             now, rid, what, who = r["time"], r["resident_id"], r["what"], r["who"]
+            self.ticked = now
+            if what == "clock set back":
+                self.set_back(timedelta(minutes=r["minutes"]), now)
             if rid not in self.residents:
                 continue
-            self.ticked, a = now, self.current_alert(rid)
+            a = self.current_alert(rid)
             if what in BOX_EVENTS:
                 self.device_event(rid, what, now, simulated=r["simulated"], age=timedelta(minutes=r["minutes"] or 0))
             elif what == "asked":
@@ -327,7 +330,7 @@ class Engine:
         s.display, s.text = ("help", "Help is being called") if a.rule == "help" else ("ask", "Please press I'm OK")
 
     # ---- the clock ---------------------------------------------------------
-    def set_back(self, by):
+    def set_back(self, by, now):
         """The computer's clock was set back. Move the waits back with it, or an open call waits that much longer."""
         for a in self.alerts.values():
             a.step_at -= by
@@ -338,6 +341,7 @@ class Engine:
                 s.wave_at -= by
             if s.manual_check:
                 s.manual_check.deadline -= by
+            s.last_ok, s.last_motion = (t and min(t, now) for t in (s.last_ok, s.last_motion))
         if self.wave_last:
             self.wave_last -= by
 
@@ -370,7 +374,8 @@ class Engine:
         opened during this tick."""
         opened = []
         if self.ticked and now < self.ticked:
-            self.set_back(self.ticked - now)
+            self.record(now, "", "clock set back", minutes=(self.ticked - now).total_seconds() / 60)
+            self.set_back(self.ticked - now, now)
         self.ticked = now
         cold = (conditions.get("temp_c") is not None and conditions["temp_c"] <= COLD_C
                 and conditions.get("level") in STRESSED)
