@@ -8,16 +8,18 @@ import hmac
 import json
 import secrets
 import time as _time
+import traceback
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Annotated
 
 import httpx
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 
 from . import auth, explain, grid, settings
-from .rules import ESCALATE_AFTER, ESCALATE_HELP_AFTER, WAVE_WAIT, Engine, Resident, hm
+from .rules import BOX_EVENTS, WAVE_WAIT, Engine, Resident, hm
 from .store import MemoryStore, PgStore
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +27,7 @@ PEOPLE = json.loads((ROOT / "data" / "demo_people.json").read_text())
 PLACE = {r["id"]: (r.get("lat"), r.get("lon")) for r in PEOPLE["residents"]}
 REPLAY_START = datetime(2024, 1, 13, 15, 15, tzinfo=grid.TZ)   # 15 minutes before the AESO's alert
 DEFAULT_SPEED = 30
+REMEMBER = timedelta(days=7)    # how far back a restarted server looks for calls that are still open
 SETUP_CODE = secrets.token_hex(3).upper()   # printed in the server window; needed to change keys remotely
 last_poll = {}   # resident -> real time.monotonic() of the box's last poll
 
@@ -101,21 +104,44 @@ async def connect_store():
     """Switch to Postgres / Tiger Data when a database URL is set, or back to
     memory when it is cleared. A failed connection keeps the current store."""
     global store, store_error
-    url = settings.get("DATABASE_URL")
+    url, start = settings.get("DATABASE_URL"), clock.now() - REMEMBER
     new = PgStore(url) if url else MemoryStore()
     try:
         await new.init()
-        for start in sorted(replay.hours):
-            await new.add_grid(start, "aeso_ets_2024", replay.conditions(start))
+        stored = await new.since(start) if clock.mode == "live" else []
     except Exception as e:
         store_error = f"{type(e).__name__}: {e}"[:300]
         if "ProactorEventLoop" in store_error:  # Windows: psycopg's async mode needs the selector loop
             store_error = "On Windows, start the server with --loop asyncio:SelectorEventLoop (see the README), then save again."
         return False
-    old, store, store_error = store, new, None
-    if isinstance(old, PgStore) and old.conn:
-        await old.conn.close()
+    old, store, store_error = store, new, None      # nothing waits from here on, so no press can fall in between
+    if isinstance(old, MemoryStore):
+        for row in old.rows:
+            store.add(row)
+        if clock.mode == "live":
+            pick_up(stored + [r for r in old.rows if r["time"] >= start])
+    for hour in sorted(replay.hours):
+        store.add_grid(hour, "aeso_ets_2024", replay.conditions(hour))
+    await store.saved()
+    if isinstance(old, PgStore):
+        await old.close()
     return True
+
+
+def pick_up(rows):
+    """Put stored presses and answers back through the rules, so a restart doesn't forget an open call."""
+    rows = [dict(r, time=r["time"].astimezone(grid.TZ)) for r in rows]
+    engine.replay(sorted(rows, key=lambda r: r["time"]))
+    for a in engine.alerts.values():
+        if not a.closed_at:
+            asyncio.create_task(write_messages(a))
+
+
+def keep():
+    """Hand what the rules just did to the store."""
+    rows, engine.unsaved = engine.unsaved, []
+    for row in rows:
+        store.add(row)
 
 
 # ---- background work --------------------------------------------------------
@@ -127,24 +153,39 @@ async def write_messages(a):
         a.message_source = source
 
 
-async def after_opened(alerts, now):
-    for a in alerts:
-        await store.add_alert_log(now, a.id, a.resident_id, "opened", a.reason)
+def run_rules(now, quiet=()):
+    for a in engine.tick(now, conditions(now), quiet):
         asyncio.create_task(write_messages(a))
+    keep()
+
+
+async def tick(last):
+    """One turn of the clock. Returns the time it ran for."""
+    now = clock.now()
+    if clock.mode == "replay":
+        for e in replay.passed_events(last, now):
+            engine.log(e["time"], "grid", f"AESO: {e['text']}")
+    limit = 60 if clock.mode == "replay" else 20 * 60   # real seconds of silence
+    run_rules(now, {rid for rid, t in last_poll.items() if _time.monotonic() - t >= limit})
+    return now
 
 
 async def ticker():
     last = clock.now()
     while True:
         await asyncio.sleep(0.5)
-        now = clock.now()
-        if clock.mode == "replay":
-            for e in replay.passed_events(last, now):
-                engine.log(e["time"], "grid", f"AESO: {e['text']}")
-        last = now
-        limit = 60 if clock.mode == "replay" else 20 * 60   # real seconds of silence
-        quiet = {rid for rid, t in last_poll.items() if _time.monotonic() - t >= limit}
-        await after_opened(engine.tick(now, conditions(now), quiet), now)
+        try:
+            last = await tick(last)
+        except Exception:       # whatever went wrong, the open calls still have to move
+            traceback.print_exc()
+
+
+async def reconnect():
+    """After a power cut the database can take longer to come back than this server."""
+    while True:
+        await asyncio.sleep(10)
+        if store_error:
+            await connect_store()
 
 
 async def live_poller():
@@ -152,7 +193,7 @@ async def live_poller():
         if clock.mode == "live":
             row = await live.refresh(http, settings.get("AESO_API_KEY"))
             if row.get("ail_mw") is not None:
-                await store.add_grid(datetime.now(grid.TZ), "aeso_api", row)
+                store.add_grid(datetime.now(grid.TZ), "aeso_api", row)
         await asyncio.sleep(60)
 
 
@@ -161,11 +202,15 @@ async def lifespan(app):
     global http
     http = httpx.AsyncClient()
     settings.load_remembered()
+    if settings.get("PORCHLIGHT_LIVE") == "1":
+        # A box that never calls in after the restart has to count as silent, so start its 20 minutes now.
+        last_poll.update({r.id: _time.monotonic() for r in engine.residents.values() if not r.simulated})
+    else:
+        start_replay(DEFAULT_SPEED)
     await connect_store()
-    start_replay(DEFAULT_SPEED)
     print(f"\n  Porchlight is running. Open http://localhost:8000\n"
           f"  Setup code (to change keys from another device): {SETUP_CODE}\n", flush=True)
-    tasks = [asyncio.create_task(ticker()), asyncio.create_task(live_poller())]
+    tasks = [asyncio.create_task(t()) for t in (ticker, live_poller, reconnect)]
     yield
     for t in tasks:
         t.cancel()
@@ -189,7 +234,7 @@ def alert_view(a, lang="en"):
         return None
     return {"id": a.id, "rule": a.rule, "reason": a.reason, "opened_at": a.opened_at.isoformat(),
             "asking": engine.name(a.responder), "asking_id": a.responder, "asked": a.asked,
-            "chain": [engine.name(v) for v in a.chain], "step": a.step,
+            "chain": [engine.name(v) for v in a.chain], "step": a.step, "due": a.due.isoformat(), "nobody": a.nobody,
             "going": engine.name(a.ack_by) if a.ack_by else None,
             "eta": hm(a.eta) if a.eta else None,
             "message": a.messages.get(lang) or a.messages.get("en"),
@@ -248,6 +293,8 @@ async def request_checkin(rid: str, who: str = Depends(auth.coordinator)):
     except (ValueError, TypeError):
         raise HTTPException(500, "PORCHLIGHT_CHECKIN_TIMEOUT_SECONDS must be a positive integer")
     engine.request_checkin(rid, clock.now(), who, timedelta(seconds=seconds))
+    keep()
+    await store.saved()
     return manual_check_view(rid)
 
 
@@ -282,7 +329,7 @@ async def grid_day(day: date, who: str = Depends(auth.coordinator)):
 async def resident_events(rid: str, who: str = Depends(auth.coordinator)):
     if rid not in engine.residents:
         raise HTTPException(404)
-    await store.add_access(who, f"viewed what {engine.residents[rid].name}'s box sent")
+    store.add_access(who, f"viewed what {engine.residents[rid].name}'s box sent")
     rows = await store.recent_events(rid, 15)
     return [dict(r, time=r["time"].isoformat()) for r in rows]
 
@@ -295,7 +342,7 @@ async def access_log(who: str = Depends(auth.coordinator)):
 
 @app.post("/api/access")
 async def access(what: str = Body(embed=True), who: str = Depends(auth.coordinator)):
-    await store.add_access(who, what[:200])
+    store.add_access(who, what[:200])
     return {"ok": True}
 
 
@@ -303,13 +350,21 @@ async def access(what: str = Body(embed=True), who: str = Depends(auth.coordinat
 async def mode(mode: str = Body(embed=True), speed: float = Body(DEFAULT_SPEED, embed=True),
                who: str = Depends(auth.coordinator)):
     if mode == "replay":
+        if settings.get("PORCHLIGHT_LIVE") == "1":
+            raise HTTPException(409, "This server is set to live, so it can't play the replay")
+        waiting = [engine.residents[a.resident_id].name for a in engine.alerts.values() if a.rule == "help" and not a.closed_at]
+        if clock.mode == "live" and waiting:
+            raise HTTPException(409, f"{waiting[0]} is still waiting for help. Close that call before playing the replay")
         start_replay(max(1.0, min(speed, 600.0)))
     elif mode == "live":
-        engine.reset()
-        last_poll.clear()
-        clock.live()
-        engine.log(clock.now(), "mode", "Live: AESO and weather now.")
-        asyncio.create_task(live.refresh(http, settings.get("AESO_API_KEY")))
+        if clock.mode != "live":
+            await store.saved()
+            rows = await store.since(datetime.now(grid.TZ) - REMEMBER)
+            last_poll.clear()
+            clock.live()
+            pick_up(rows)
+            engine.log(clock.now(), "mode", "Live: AESO and weather now.")
+            asyncio.create_task(live.refresh(http, settings.get("AESO_API_KEY")))
     else:
         raise HTTPException(400, "mode is live or replay")
     return {"ok": True}
@@ -323,16 +378,14 @@ async def speed(speed: float = Body(embed=True), who: str = Depends(auth.coordin
 
 def next_moment(now):
     """The next time something happens on its own: an AESO event, a check-in
-    running out, or an unanswered request moving to the next person."""
+    running out, or a request moving to the next person."""
     times = [e["time"] for e in replay.events]
     for s in engine.state.values():
         if s.manual_check and s.manual_check.status == "pending":
             times.append(s.manual_check.deadline)
         if s.wave_at:
             times.append(s.wave_at + WAVE_WAIT)
-    for a in engine.alerts.values():
-        if not a.closed_at and not a.ack_by and a.step < len(a.chain) - 1:
-            times.append(a.step_at + (ESCALATE_HELP_AFTER if a.rule == "help" else ESCALATE_AFTER))
+    times += [a.due for a in engine.alerts.values() if not a.closed_at and not a.nobody]
     later = [t for t in times if t > now + timedelta(seconds=5)]
     return min(later) if later else now + timedelta(minutes=15)
 
@@ -341,7 +394,10 @@ def next_moment(now):
 async def skip(who: str = Depends(auth.coordinator)):
     if clock.mode != "replay":
         raise HTTPException(400, "Skipping only works in the replay")
-    to = next_moment(clock.now())
+    now = clock.now()
+    to = next_moment(now)
+    while (now := now + timedelta(minutes=1)) < to:     # so whoever answers on the way does it at their own minute
+        run_rules(now)
     clock.jump(to + timedelta(seconds=1))
     return {"to": hm(to)}
 
@@ -356,9 +412,10 @@ async def screen_press(rid: str, kind: str = Body(embed=True), who: str = Depend
 async def coordinator_action(alert_id: int, action: str, who: str = Depends(auth.coordinator)):
     if action not in ("resolved", "cant", "going"):
         raise HTTPException(400)
-    if not engine.volunteer_action("coordinator", alert_id, action, clock.now()):
-        raise HTTPException(409, "Alert already closed")
-    await store.add_alert_log(clock.now(), alert_id, engine.alerts[alert_id].resident_id, action, who)
+    if not engine.volunteer_action("coordinator", alert_id, action, clock.now(), by=who):
+        raise HTTPException(409, "Someone else is already going, or this one is closed")
+    keep()
+    await store.saved()
     return {"ok": True}
 
 
@@ -493,8 +550,8 @@ async def volunteer_home(token: str):
 
 
 @app.post("/api/v/{token}/alerts/{alert_id}")
-async def volunteer_act(token: str, alert_id: int, action: str = Body(embed=True),
-                        eta_min: int = Body(20, embed=True)):
+async def volunteer_act(token: str, alert_id: int, action: Annotated[str, Body(embed=True)],
+                        eta_min: Annotated[int, Body(embed=True, ge=1, le=60)] = 20):
     v = volunteer_for(token)
     if action not in ("going", "cant", "resolved"):
         raise HTTPException(400)
@@ -503,28 +560,32 @@ async def volunteer_act(token: str, alert_id: int, action: str = Body(embed=True
         a = engine.alerts.get(alert_id)
         raise HTTPException(409, f"{engine.name(a.ack_by)} is already on the way" if a and not a.closed_at and a.ack_by
                             else "Someone has already taken care of this one")
-    a = engine.alerts[alert_id]
-    await store.add_alert_log(now, alert_id, a.resident_id, action, v["id"])
     if action == "going":
-        await store.add_access(v["id"], f"saw {engine.residents[a.resident_id].name}'s address")
+        store.add_access(v["id"], f"saw {engine.residents[engine.alerts[alert_id].resident_id].name}'s address")
+    keep()
+    await store.saved()
     return {"ok": True}
 
 
 # ---- the box ----------------------------------------------------------------------------
 @app.post("/api/device/{rid}/event", dependencies=[Depends(device)])
-async def device_event(rid: str, kind: str = Body(embed=True)):
+async def device_event(rid: str, kind: Annotated[str, Body(embed=True)],
+                       age_s: Annotated[float, Body(embed=True, ge=0)] = 0):
+    """`age_s` is how long ago the button was pressed, for a box that was cut off from the network."""
     if rid not in engine.residents:
         raise HTTPException(404)
-    if kind not in ("ok", "help", "motion"):
+    if kind not in BOX_EVENTS:
         raise HTTPException(400, "kind is ok, help or motion")
     now = clock.now()
-    a = engine.device_event(rid, kind, now, conditions(now))
-    await store.add_event(now, rid, kind, False)
-    if kind == "help" and clock.mode == "replay" and clock.speed > 1:
+    age = timedelta(seconds=min(age_s, REMEMBER.total_seconds()) * clock.speed)
+    a = engine.device_event(rid, kind, now, conditions(now), age=age)
+    if kind == "help" and clock.mode == "replay" and clock.speed != 1:
         clock.set_speed(1)      # a real person pressed help: the demo now runs in real time
-        engine.log(now, "mode", "Replay slowed to real time so the help call plays out live.")
+        engine.log(now, "mode", "The replay runs in real time now, so the help call plays out live.")
     if a:
-        await after_opened([a], now)
+        asyncio.create_task(write_messages(a))
+    keep()
+    await store.saved()
     return box(rid)
 
 
@@ -547,7 +608,9 @@ def box(rid):
     display, text = s.display, s.text
     if help_status in ("requested", "acknowledged"):
         display = "visitor" if a.ack_by else "help"
-        if not a.ack_by:
+        if a.nobody:
+            text = "Nobody has said yes yet. If this is an emergency, call 911."
+        elif not a.ack_by:
             text = "Help requested; awaiting a caregiver response"
     elif check and check["status"] == "pending" and not engine.current_alert(rid):
         display, text = "ask", "A caregiver is checking in. Press I'm OK."
