@@ -37,9 +37,9 @@
     .roster { border-right: 1px solid var(--rule); overflow: auto; }
     .group { padding: 1rem 1rem 0.3rem; font-size: 0.78rem; color: var(--muted); font-weight: 700; display: flex; justify-content: space-between; }
     .row { display: grid; grid-template-columns: 1.6rem 1fr auto; gap: 0.2rem 0.6rem; width: 100%; text-align: left; background: transparent; border: none;
-           border-left: 3px solid transparent; padding: 0.65rem 1rem 0.65rem calc(1rem - 3px); align-items: start; }
+           padding: 0.65rem 1rem; align-items: start; }
     .row:hover { background: var(--surface); }
-    .row[aria-current="true"] { background: var(--raised); border-left-color: var(--light); }
+    .row[aria-current="true"] { background: var(--raised); box-shadow: inset 0 0 0 1px var(--light); }
     .row .g { grid-row: span 2; font: 700 0.95rem var(--mono); width: 1.6rem; height: 1.6rem; border-radius: 50%; display: grid; place-items: center; margin-top: 0.1rem; }
     .row .g.ok { background: var(--ok); color: var(--ink); } .row .g.waiting { border: 2px solid var(--faint); color: var(--faint); }
     .row .g.asked, .row .g.visitor { border: 2px solid var(--light); color: var(--light); } .row .g.alert, .row .g.help { background: var(--alert); color: var(--ink); }
