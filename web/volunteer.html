@@ -99,6 +99,7 @@
       const requests = v.tasks.filter(t => !t.mine).map(t => `${t.id} ${t.rule}`);       // a missed check-in that turns into help is new too
       if (known && requests.some(r => !known.includes(r)) && navigator.vibrate) navigator.vibrate([200, 100, 200]);
       known = requests;
+      document.title = requests.length ? `(${requests.length}) Someone needs a visit` : `Porchlight for ${v.name}`;
       document.getElementById("tasks").replaceChildren(...(v.tasks.length ? v.tasks.map(task)
         : [el("div", { class: "empty muted" }, "Nothing right now. When someone needs a visit, it shows up here.")]));
     }
