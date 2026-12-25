@@ -200,8 +200,9 @@ class Engine:
             facts = self.facts(rid, now, conditions)
             if a:                       # upgrade whatever was open to a help alert
                 s.last_help_id = a.id
+                if a.rule != "help":    # pressing again must not restart the five minutes
+                    a.step_at, a.messages = now, {}
                 a.rule, a.reason, a.facts = "help", REASONS["help"], facts
-                a.step_at, a.messages = now, {}
                 self.log(now, "alert", f"{r.name} pressed HELP{tag}.", rid)
                 return a
             a = self.open_alert(rid, "help", now, facts)
