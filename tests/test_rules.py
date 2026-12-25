@@ -115,6 +115,29 @@ def test_volunteer_going_tells_the_box_and_only_the_asked_volunteer_can_act():
     assert a.responder == "priya"           # acknowledged alerts don't escalate
 
 
+def test_a_call_nobody_answers_says_so_until_someone_goes():
+    e = engine()
+    a = e.device_event("m", "help", T0, MILD)
+    for minute in range(1, 15):
+        e.tick(T0 + timedelta(minutes=minute), MILD)
+    assert not a.nobody                     # the coordinator still has a minute to answer
+    e.tick(T0 + timedelta(minutes=15), MILD)
+    assert a.nobody and a.asked == ["priya", "sam", "coordinator"]
+    e.volunteer_action("sam", a.id, "going", T0 + timedelta(minutes=20), 10)
+    assert not a.nobody
+    e.tick(T0 + timedelta(minutes=45), MILD)     # Sam is 15 minutes late and there's no one after the coordinator
+    assert a.nobody
+
+
+def test_a_call_everyone_turns_down_says_so_at_once():
+    e = engine()
+    a = e.device_event("m", "help", T0, MILD)
+    for who in ("priya", "sam", "coordinator"):
+        assert not a.nobody
+        e.volunteer_action(who, a.id, "cant", T0 + timedelta(minutes=1))
+    assert a.nobody
+
+
 def test_a_neighbour_who_never_arrives_does_not_hold_the_call():
     e = engine()
     a = e.device_event("m", "help", T0, MILD)
