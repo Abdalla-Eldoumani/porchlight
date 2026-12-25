@@ -36,6 +36,13 @@ CREATE TABLE IF NOT EXISTS alert_log (
 ALTER TABLE device_events ADD COLUMN IF NOT EXISTS minutes double precision;
 ALTER TABLE alert_log ADD COLUMN IF NOT EXISTS minutes double precision;
 
+-- One count across both tables: the order things happened in, whatever the clock said.
+CREATE SEQUENCE IF NOT EXISTS happened;
+ALTER TABLE device_events ADD COLUMN IF NOT EXISTS seq bigint;
+ALTER TABLE device_events ALTER COLUMN seq SET DEFAULT nextval('happened');
+ALTER TABLE alert_log ADD COLUMN IF NOT EXISTS seq bigint;
+ALTER TABLE alert_log ALTER COLUMN seq SET DEFAULT nextval('happened');
+
 CREATE TABLE IF NOT EXISTS access_log (
   time   timestamptz NOT NULL DEFAULT now(),
   who    text        NOT NULL,
