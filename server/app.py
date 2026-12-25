@@ -615,7 +615,8 @@ def box(rid):
     elif check and check["status"] == "pending" and not engine.current_alert(rid):
         display, text = "ask", "A caregiver is checking in. Press I'm OK."
     return {"display": display, "text": text, "buzz": s.buzz,
-            "buzz_pattern": s.buzz_pattern, "help_status": help_status, "manual_check": check}
+            "buzz_pattern": s.buzz_pattern, "help_status": help_status, "manual_check": check,
+            "live": clock.mode == "live"}
 
 
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")
